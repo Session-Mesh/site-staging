@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "db596d98655212396a4c685202e06b4463cb8d49",
+  "source_commit": "4728274ac3a226e677eaefcb82d318fea23baff0",
   "files": [
     {
       "path": "app/preview/README.txt",
@@ -120,7 +120,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "24c5def54bb8130d1a86743295f06b18f812b753a58bfe5462ba1ee8f0615c64"
+      "sha256": "380e36cbdeb17a654cb66470605975429fdf6b512c61cd43ac33c2d5eb3efc60"
     },
     {
       "path": "static/session-activity.js",
