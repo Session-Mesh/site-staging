@@ -1477,9 +1477,10 @@ class Pane {
         if (c && !current && entry.lease?.dirty && key.startsWith(`${c.name}\0${c.created}\0`) &&
             canRebindRetainedAck(entry) && this.reconnectRetainedInput(key, entry)) return;
         // The browser record of an unfinished draft in a session or incarnation that is
-        // gone: forget the record only; the native lease expires by itself. This includes the
+        // gone: log its metadata and forget the record only; the native lease expires by itself. This includes the
         // record of a former actor (its key ends in the actor id) once its socket is closed.
         if (!current && entry.lease?.dirty && gone(name, created)) {
+          if (!logObsoleteInput(name, created)) continue;
           this.inputAcks.delete(key); this.inputLeases.delete(key); changed = true;
         }
         continue;
@@ -7248,9 +7249,22 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')));
 whenTranslated(() => remoteRunnerDiscovery.retranslate());
+let publicAccountAuthStatusKey = 'account.authSignedOut';
+window.addEventListener('mesh-public-auth-status', event => {
+  const key = event.detail?.key;
+  if (typeof key !== 'string' || !key.startsWith('account.auth')) return;
+  publicAccountAuthStatusKey = key;
+  const status = document.querySelector('#account-public-auth-status');
+  if (status) status.textContent = t(key);
+});
+whenTranslated(() => {
+  const status = document.querySelector('#account-public-auth-status');
+  if (status) status.textContent = t(publicAccountAuthStatusKey);
+});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
-  document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
+  if (!document.body.classList.contains('public-account-auth-enabled'))
+    document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
 }
 window.addEventListener('mesh-login-ready', event => {
   if (typeof event.detail?.readDiscovery !== 'function') {
@@ -7266,7 +7280,7 @@ window.addEventListener('mesh-login-ended', () => {
 });
 window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
-    remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state);
+    remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attempt);
 });
 
 // The listing loader returns a LoadOutcome
