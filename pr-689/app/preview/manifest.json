@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "4728274ac3a226e677eaefcb82d318fea23baff0",
+  "source_commit": "257098b465c18caa3c63a152cd73b849b029d289",
   "files": [
     {
       "path": "app/preview/README.txt",
@@ -104,7 +104,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "9108fdce384d122ea764d8113610729c223215c25ad8d0c6f62ca3a321b7f64b"
+      "sha256": "2f75e574d6a8c000e6d8ed71d190ff8c3c6b676d743f2db881eeb1001620fcfe"
     },
     {
       "path": "static/preview-paths.js",
