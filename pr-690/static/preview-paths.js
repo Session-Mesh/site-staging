@@ -1,1 +1,1 @@
-window.MESH_STATIC_ROOT = new URL("../../static/", document.baseURI).pathname;
+window.MESH_STATIC_ROOT = new URL(".", document.currentScript.src).pathname;
