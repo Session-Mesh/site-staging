@@ -2689,6 +2689,19 @@
   "localClients.granted": "{label} peut lire {session}.",
   "localClients.sessionStarted": "{session} (lancée à {time})",
   "localClients.newRequest": "Un programme local demande à s’appairer : {label}. Ouvrez Clients locaux pour répondre.",
+  "runnerPairing.inviteHint": "Saisissez invite pour afficher une invitation à usage unique, ou quit pour arrêter.",
+  "runnerPairing.invitation": "Invitation du runner (à montrer uniquement au navigateur à appairer) :",
+  "runnerPairing.consent": "Vérifiez cette empreinte du navigateur dans le navigateur. Saisissez exactement la commande d’approbation affichée ci-dessous, ou deny :",
+  "runnerPairing.denied": "Appairage refusé ou expiré.",
+  "runnerPairing.account": "Compte",
+  "runnerPairing.registration": "Enregistrement",
+  "runnerPairing.runner": "Runner",
+  "runnerPairing.fingerprint": "SHA-256 du navigateur",
+  "runnerPairing.challenge": "Défi",
+  "runnerPairing.attempt": "Tentative",
+  "runnerPairing.interactiveConsent": "Autoriser ce navigateur appairé à SAISIR du texte et REDIMENSIONNER le terminal exact ci-dessous jusqu’à la fermeture de cette connexion ? Saisissez la commande control exacte, ou deny :",
+  "runnerPairing.session": "Session",
+  "runnerPairing.incarnation": "Incarnation",
   "paneActions.header.localReaders": {
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"
@@ -2711,6 +2724,7 @@
   "pane.forgeWatchStopConfirm": "Arrêter le suivi de {label} ? L’agent ne recevra plus ses commentaires ni ses changements d’état, jusqu’à ce que tu reprennes le suivi.",
   "pane.forgeWatchStopFailed": "Le suivi n’a pas pu être arrêté ; réessaie.",
   "pane.forgeWatchStopped": "arrêté",
+  "pane.forgeWatchLimitReached": "arrêté : limite d’événements atteinte",
   "pane.forgeWatchResume": "Reprendre le suivi",
   "pane.forgeWatchResumeLabel": "Reprendre le suivi de {label}",
   "pane.forgeWatchResumeFailed": "Le suivi n’a pas pu reprendre ; réessaie."

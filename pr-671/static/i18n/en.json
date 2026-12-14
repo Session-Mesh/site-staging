@@ -2674,6 +2674,19 @@
   "localClients.granted": "{label} may read {session}.",
   "localClients.sessionStarted": "{session} (started {time})",
   "localClients.newRequest": "A local program asks to pair: {label}. Open Local clients to answer.",
+  "runnerPairing.inviteHint": "Type invite to show a one-use runner invitation, or quit to stop.",
+  "runnerPairing.invitation": "Runner invitation (show this only to the browser you are pairing):",
+  "runnerPairing.consent": "Confirm this browser fingerprint in the browser. Type the exact approval command shown below, or deny:",
+  "runnerPairing.denied": "Pairing denied or expired.",
+  "runnerPairing.account": "Account",
+  "runnerPairing.registration": "Registration",
+  "runnerPairing.runner": "Runner",
+  "runnerPairing.fingerprint": "Browser SHA-256",
+  "runnerPairing.challenge": "Challenge",
+  "runnerPairing.attempt": "Attempt",
+  "runnerPairing.interactiveConsent": "Allow this paired browser to TYPE into and RESIZE the exact terminal below until this connection closes? Type the exact control command, or deny:",
+  "runnerPairing.session": "Session",
+  "runnerPairing.incarnation": "Incarnation",
   "paneActions.header.localReaders": {
     "one": "Read by {n} local client",
     "other": "Read by {n} local clients"
@@ -2696,6 +2709,7 @@
   "pane.forgeWatchStopConfirm": "Stop watching {label}? The agent will no longer receive its comments and status events until you resume watching it.",
   "pane.forgeWatchStopFailed": "Watching could not be stopped; try again.",
   "pane.forgeWatchStopped": "stopped",
+  "pane.forgeWatchLimitReached": "stopped: event limit reached",
   "pane.forgeWatchResume": "Resume watching",
   "pane.forgeWatchResumeLabel": "Resume watching {label}",
   "pane.forgeWatchResumeFailed": "Watching could not be resumed; try again."
