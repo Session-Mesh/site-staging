@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "0a1200d48b1907c032f127f2c81f20dc008e2843",
+  "source_commit": "4c5ad0b12d82b10e9097d0d2d704a29369da802a",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "342cd2455180ff6d126b85dc676f71df64063e0cdbff99298adb899c6a919277"
+      "sha256": "b1ecdb1343a21b09a878f536f0e8cc76a25a883177bf710027cc92479a6bfe77"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "c72463ec79b0dedd8e049709a539f39045b2075c60ccfafe98bb2ba62a45e155"
+      "sha256": "2f523d14368e0d9ba29c3f2153beca17d178b9f4fbc504ca35c33f30580b0138"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "1789f70eb0f621be2e3b9b6848ee33ab75dc79d9eeffcc5d0432b5c166afb645"
+      "sha256": "73806c8ef8b7ddf3b34a60fefe2aa8b471486790c2944a393cef85c80a4753f5"
     },
     {
       "path": "static/i18n/languages.json",
@@ -104,7 +104,7 @@
     },
     {
       "path": "static/local-entry.js",
-      "sha256": "8ea502d8c0123e4fe033720e2e6ce8d64f4230b44ba59a13584941addb96b75e"
+      "sha256": "5b29fcd5b12035d8714976c1f463dfc9d15c9665e3b691d01d2ac4ee0149d980"
     },
     {
       "path": "static/mesh-frame-history.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "8455fce0c6692a5af163c210b4bef1fe5aedb232d909cf12b9afa5e0113dcc98"
+      "sha256": "5b9064e3c61df0ed9414b34521856a14296e3aa457d8e6b37900d693121e5248"
     },
     {
       "path": "static/preview-paths.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "static/projects.js",
-      "sha256": "5dee7b02c41c161d924c9851aad9ab965bf2637bfe75e83e3b6c49c338afcc30"
+      "sha256": "8829449e7a69543abcdbc39528a9de3eebf5672dc90368bf413a0ac721f23849"
     },
     {
       "path": "static/public-account-callback-bootstrap.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "0444b65b9bce69b184340a9c53b6dd8ec92d70973581645986275956e218e837"
+      "sha256": "3cd070d07e133abc953f76772feaea6ea0ec9c837f969a40075ef709c63d15dc"
     },
     {
       "path": "static/session-activity.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "a208b72e7c2c52ff386be7408a11cb67b4e57dcebe08b39eb740c26908fe30e1"
+      "sha256": "f2582840a2ace0cc90a0f55ca044f9c40b342b63dd6319fb10728f24c517f2b3"
     },
     {
       "path": "static/terminal-links.js",
@@ -164,7 +164,7 @@
     },
     {
       "path": "static/update-notice.js",
-      "sha256": "3ccfaa7336fe73dc7bd96ba21cf22ca43692abf9f567d6e48d547e0dcd88505a"
+      "sha256": "e398ec6d0b10feab8212570cbcef54d07204a5dd0adebef4d55719e9e19ee6a4"
     },
     {
       "path": "static/vendor/addon-fit.min.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "b7e393b670406857be3dabf3fd11390aac6abdc144911b30969b18b8666276e5"
+      "sha256": "5619cb0658694ff647d1f8cc04824601cfc9992dcdea9cbfb7e870f319a00b4f"
     },
     {
       "path": "static/workspace-spec.js",
