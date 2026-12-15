@@ -69,10 +69,11 @@ const DOCUMENT_REFUSALS = Object.freeze({ "too-large": "transport.documentTooLar
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
 function snapshotCapabilities(capabilities) {
-  const { documents, push, terminalMode, terminalHistory } = capabilities;
+  const { documents, push, terminalMode, terminalHistory, terminalSizeTakeover } = capabilities;
   const outputOnly = terminalMode === "output-only";
   return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true,
-    ...(outputOnly ? { terminalMode } : {}), ...(outputOnly && terminalHistory === "blocks" ? { terminalHistory } : {}) });
+    ...(outputOnly ? { terminalMode } : {}), ...(terminalHistory === "blocks" ? { terminalHistory } : {}),
+    ...(terminalSizeTakeover === false ? { terminalSizeTakeover: false } : {}) });
 }
 // What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
 // the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
@@ -120,9 +121,10 @@ const enc = new TextEncoder();
 // of it, stay in localStorage under the start's storagePrefix; every other key (the workspace and layout
 // with their session ids and paths, the seen times by session, the account colours, the folded folders,
 // the launch account and command, the Projects path...) is kept in the page's memory, lost on reload.
-// The local mesh keeps every key in localStorage, as before. Pins are written by togglePin (pinsKey).
+// The local mesh keeps every key in localStorage, as before. Pins and their order are explicit preferences:
+// only their identities persist under custom transports, never labels or other listing metadata.
 const PREFERENCE_KEYS = new Set(["font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
-  "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions"]);
+  "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions", "pinOrder.v1"]);
 const pageMemory = new Map();
 const store = {
   get(k, d) {
@@ -507,8 +509,8 @@ function localTerminalSocketReady(socket) {
 }
 function outputOnlyTerminal() { return meshContext?.capabilities?.terminalMode === "output-only"; }
 // terminalHistory "blocks" (static/transport-contract.ts, History): binary history frames, then the end-of-history
-// marker, then live output. Only with "output-only" (checkTransport, snapshotCapabilities).
-function historyInBlocks() { return outputOnlyTerminal() && meshContext?.capabilities?.terminalHistory === "blocks"; }
+// marker, then live output. Interactive input remains held until the marker or timeout.
+function historyInBlocks() { return meshContext?.capabilities?.terminalHistory === "blocks"; }
 // How long a "blocks" channel may stay without its end-of-history marker, from its opening: past that the pane
 // ends the history itself, says it may be incomplete, and shows later frames as live output.
 const HISTORY_END_TIMEOUT_MS = 15_000;
@@ -1785,7 +1787,8 @@ class Pane {
     this.ptyFollowing = plan.follow;
     this.termEl.classList.toggle("pty-follow", plan.follow);
     this.termEl.classList.toggle("pty-tall", plan.follow && plan.term.rows > own.rows);
-    this.sizeBanner.hidden = !MeshPaneActions.showsSizeBanner(sizeTakeoverMode(), plan.banner);
+    this.sizeBanner.hidden = meshContext?.capabilities.terminalSizeTakeover === false
+      || !MeshPaneActions.showsSizeBanner(sizeTakeoverMode(), plan.banner);
     if (plan.follow && (plan.term.rows !== this.term.rows || plan.term.cols !== this.term.cols))
       this.term.resize(plan.term.cols, plan.term.rows);
     return plan.follow;
@@ -1794,7 +1797,7 @@ class Pane {
   // one takes it back. The take-over is sent before xterm fits, so the fit's own size, sent as
   // a claim, reaches the host after it.
   takeSize() {
-    if (outputOnlyTerminal()) return false;
+    if (outputOnlyTerminal() || meshContext?.capabilities.terminalSizeTakeover === false) return false;
     const c = this.conn, own = this.fitSize();
     if (localActionUnavailable() || !own || c?.initializing || c?.replaySize || !c?.terminal?.isOpen()) return false;
     if (c.terminal.limited) {
@@ -1917,6 +1920,9 @@ class Pane {
     if (localActionUnavailable() || outputOnlyTerminal()) return;
     const c = this.conn;
     if (!c?.terminal?.isOpen()) return;
+    // The verified remote writer can claim its own geometry, but cannot ask a
+    // different owner to repaint. Avoid promising a redraw or sending keep.
+    if (meshContext?.capabilities.terminalSizeTakeover === false && c.pty?.owner === "other") return;
     if (!c.terminal.isBound(c.name, c.created)) { flash(t("terminal.limitedInput")); return; }
     const rows = this.ownSize().rows;
     // A pane that follows another device's size redraws at the PTY's size, which stays that
@@ -5337,9 +5343,14 @@ function devicePins() {
   return storedDevicePins().map(({_generation, ...p}) => ({...p, scope: "device"}));
 }
 function samePin(a, b) { return a.agent === b.agent && a.id === b.id; }
+// Custom membership can be saved even when rank cleanup cannot. Keep that cleanup
+// for this page until a successful rank write or another tab supplies a new order.
+let customPinOrderFallback = null;
+const pinOrder = () => !persistsInBrowser() && customPinOrderFallback !== null
+  ? customPinOrderFallback : store.get("pinOrder.v1", []);
 function pinnedSessions() {
   const device = devicePins();
-  if (!persistsInBrowser()) return Progress.orderPins(device, store.get("pinOrder.v1", []));
+  if (!persistsInBrowser()) return Progress.orderPins(device, pinOrder());
   // A device pin requested while the shared list is unknown is only an intent until
   // a successful read establishes that it does not shadow a shared pin.
   const local = device.filter(p => !p.pendingUnshare && !p.pendingDevicePin);
@@ -5360,14 +5371,20 @@ function savePinOrder(order) {
   if (localActionUnavailable()) return false;
   try { localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(order)); }
   catch { flash(t("pins.storageUnavailable")); return false; }
+  customPinOrderFallback = null;
   return true;
 }
 function forgetPinOrder(agent, id) {
-  const order = store.get("pinOrder.v1", []), key = Progress.pinKey({agent, id});
+  const order = pinOrder(), key = Progress.pinKey({agent, id});
   if (!Array.isArray(order) || !order.includes(key)) return;
+  const cleaned = order.filter(saved => saved !== key);
   // Membership changes remain valid if preference storage is unavailable.
-  try { localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(order.filter(saved => saved !== key))); }
-  catch {}
+  try {
+    localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(cleaned));
+    customPinOrderFallback = null;
+  } catch {
+    if (!persistsInBrowser()) customPinOrderFallback = cleaned;
+  }
 }
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
@@ -5447,8 +5464,11 @@ async function requestPins(body, unshareAttempt) {
   if (mutationKey) pinsMutationsInFlight.set(mutationKey, (pinsMutationsInFlight.get(mutationKey) || 0) + 1);
   let failed = false;
   let notified = false;
+  // Older mobile browsers can abort fetches but do not provide AbortSignal.timeout().
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const signal = AbortSignal.timeout(10000);
+    const {signal} = controller;
     const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify(body), signal} : {cache: "no-store", signal});
     if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
@@ -5488,6 +5508,7 @@ async function requestPins(body, unshareAttempt) {
     if (body && !notified) notifyPinMutation(body, false);
     throw error;
   } finally {
+    clearTimeout(timeout);
     if (mutationKey) {
       const count = pinsMutationsInFlight.get(mutationKey) || 0;
       if (count <= 1) pinsMutationsInFlight.delete(mutationKey);
@@ -5603,7 +5624,10 @@ function addPin(agent, id, label, guessed = false, scope = "shared") {
       if (persistsInBrowser()) await requestPins();
     } else {
       await requestPinsAndReconcile(sharedPinBody(pin));
-      if (findPin(agent, id)) forgetPinOrder(agent, id);
+      if (findPin(agent, id)) {
+        forgetPinOrder(agent, id);
+        pinFeedback();
+      }
     }
     flash(t(scope === "device" ? "pins.pinned" : "pins.pinnedShared"));
   });
@@ -5624,6 +5648,7 @@ function removePin(agent, id, scope) {
 window.addEventListener("storage", e => {
   if (!meshContext) return;
   if (e.key === null || e.key === `${meshContext.storagePrefix}.pinOrder.v1`) {
+    customPinOrderFallback = null;
     pinReorder.refresh();
     pinFeedback(false);
   } else if (e.key === pinsKey()) pinFeedback(false);
@@ -7062,8 +7087,25 @@ const forgeWatchRequestGate = ownerApproval({
   decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
 });
 let forgeWatchAutoApprove = false;
+const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
+const forgeWatchStartupMessage = $("#forge-watch-startup-message");
+const forgeWatchTokenLinks = forgeWatchStartupNotice.querySelectorAll("a");
+const forgeWatchStartupMessages = new Map([
+  ["credentials-missing", "forgeWatch.startupCredentialsMissing"],
+  ["credentials-directory", "forgeWatch.startupCredentialsDirectory"],
+  ["startup-failed", "forgeWatch.startupFailed"],
+]);
+function showForgeWatchStartupNotice(settings) {
+  const reason = settings?.enabled === false ? settings.startupNotice : null;
+  const key = forgeWatchStartupMessages.get(reason);
+  const message = key ? t(key) : "";
+  forgeWatchStartupNotice.hidden = !message;
+  if (forgeWatchStartupMessage.textContent !== message) forgeWatchStartupMessage.textContent = message;
+  for (const link of forgeWatchTokenLinks) link.hidden = reason !== "credentials-missing";
+}
 function considerForgeWatch(next) {
   forgeWatchAutoApprove = next.forgeWatch?.autoApprove === true;
+  showForgeWatchStartupNotice(next.forgeWatch);
   void forgeWatchRequestGate.consider(MeshPaneActions.listedForgeWatchRequests(next.forgeWatchRequests,
     next.mesh.filter((row) => row?.kind === "mesh")));
 }
@@ -7383,7 +7425,8 @@ $("#account-profiles").addEventListener("click", (event) => {
 let remoteDiscoveryRead = null;
 const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
-  signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')));
+  signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
+  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
 whenTranslated(() => remoteRunnerDiscovery.retranslate());
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
@@ -7418,6 +7461,7 @@ window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
     remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
+window.addEventListener('mesh-runner-reload-required', () => remoteRunnerDiscovery.requireReload());
 
 // The listing loader returns a LoadOutcome
 // (static/single-flight-poller.ts); a failure or a refusal is never an observed empty snapshot.
@@ -12193,6 +12237,7 @@ function retirePageInput(preserveDraft = false) {
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   $("#transport-status").hidden = true;
+  showForgeWatchStartupNotice(null);
   clearRenameReceipts(); renameStates.clear();
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);
