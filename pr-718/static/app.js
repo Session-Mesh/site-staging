@@ -1908,6 +1908,9 @@ class Pane {
     if (localActionUnavailable() || outputOnlyTerminal()) return;
     const c = this.conn;
     if (!c?.terminal?.isOpen()) return;
+    // The verified remote writer can claim its own geometry, but cannot ask a
+    // different owner to repaint. Avoid promising a redraw or sending keep.
+    if (meshContext?.capabilities.terminalSizeTakeover === false && c.pty?.owner === "other") return;
     if (!c.terminal.isBound(c.name, c.created)) { flash(t("terminal.limitedInput")); return; }
     const rows = this.ownSize().rows;
     // A pane that follows another device's size redraws at the PTY's size, which stays that
@@ -7285,6 +7288,7 @@ window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
     remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
+window.addEventListener('mesh-runner-reload-required', () => remoteRunnerDiscovery.requireReload());
 
 // The listing loader returns a LoadOutcome
 // (static/single-flight-poller.ts); a failure or a refusal is never an observed empty snapshot.

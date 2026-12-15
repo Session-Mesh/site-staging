@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "6c2d1e88d8674da731bd3b1a390855a22b2eddda",
+  "source_commit": "6e802db6ced4b4f1c45b11eb563a21f1d5db5b74",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "6b3c5c326247da72c20d98d556ae06b1a117d987368501493724b5eca5988762"
+      "sha256": "a484d7534a69dab5e70fe495ac96c3d7128cdd9b1ff62aaceec69a5d6ef54282"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "a0aa2210e5b844b8933852fbbf106f4e222b42eda02122d90899c02355a424d1"
+      "sha256": "5b9064e3c61df0ed9414b34521856a14296e3aa457d8e6b37900d693121e5248"
     },
     {
       "path": "static/preview-paths.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "0aeebe632a2ea7db2a5fa0c5f0e3ee411701575e03977e54880e897ae03cd754"
+      "sha256": "199fff621d6594eb6afb151a227f2244ecd837891e4902d5a4904949cb988997"
     },
     {
       "path": "static/session-activity.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "be089a17cf9f768d31651877647ba03d6abb45a868c0ad857b4ec4b24e3d6183"
+      "sha256": "5619cb0658694ff647d1f8cc04824601cfc9992dcdea9cbfb7e870f319a00b4f"
     },
     {
       "path": "static/workspace-spec.js",
