@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "7757b1b8e31c19ca08b02941c26b9a1ab72a870e",
+  "source_commit": "8b5dae8f753f59042ea307644c25986939e1af36",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "1d54b7f38d85fe3f3495cdeecdbda8cb7a09a91ec2f02ebe85f0f9fb8798b49a"
+      "sha256": "82eb9be1811a19e4522e9119671771690f194e4f77f6988d1ad5f055c26f9610"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "d57bb5a90c4a574e0e621dfa2c3d01cfc07fea5db3f83924deb058052a136269"
+      "sha256": "2faa8fc5c6ee3464706c530e10131be4cdeba0051593403753f79088956efaeb"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "ff0a26faec910243ba2f8c03155bc0dde3f2eab9c71280880901ead668632e36"
+      "sha256": "04013305bf4e0e406a6a40830b514584e7dbe19f31c3f933b08e8e40b412b748"
     },
     {
       "path": "static/i18n/languages.json",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "6b9de361c613f720e972e66fab7d3b3e1dcdd1539f35782cbdf23fa5ba6f396b"
+      "sha256": "04cb52d396567b36adbc5e9c11874555ac2d8cf9fa26b7a9086e8487f27d39f7"
     },
     {
       "path": "static/preview-paths.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "static/projects.js",
-      "sha256": "ecb0ff56484a631045f0b5ca00bbf6b62c7cd3836d335ad3b731488a4556d2fc"
+      "sha256": "557c636bc9c4169ae23c7040f9f49848253c5d61857fbcd9e5bea8a9fa33ab4f"
     },
     {
       "path": "static/public-account-callback-bootstrap.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "2912668c237ea394c994660abd1c814f542f1abfe4363ba6fd33200b4d209a9d"
+      "sha256": "d542907c613e40681a798297ad44d2f909cff7da66728916ebb14e4ee74eb27c"
     },
     {
       "path": "static/terminal-links.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "d157c817601d7ebe297c184f01778e288b490da9b7fb4a5a6a818261821fa4e0"
+      "sha256": "c907343c2b37bec3db56e33e96b0d97a860457c514d125868062e0e5643cab75"
     },
     {
       "path": "static/workspace-spec.js",
