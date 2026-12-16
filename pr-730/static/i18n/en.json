@@ -2727,5 +2727,23 @@
   "paneActions.header.localReaders": {
     "one": "Read by {n} local client",
     "other": "Read by {n} local clients"
-  }
+  },
+  "server.invalidSessionListFolder": "Invalid session list folder",
+  "server.invalidNativeStartupArguments": "Invalid native startup arguments",
+  "server.nativeStartupCommandIsTooLong": "Native startup command is too long",
+  "server.invalidRequestFields": "Invalid request fields",
+  "server.reviewTheSessionRequestDetailsInAnUpdatedMeshPageBeforeApproving": "Review the session request details in an updated Mesh page before approving",
+  "server.workingDirectoryMustBeAnAbsolutePath": "Working directory must be an absolute path",
+  "server.workingDirectoryIsMissingOrInaccessible": "Working directory is missing or inaccessible",
+  "server.unsupportedReasoningEffort": "Unsupported reasoning effort",
+  "server.initialPromptIsAmbiguousWithACliCommand": "Initial prompt is ambiguous with a CLI command",
+  "server.aCustomCommandCannotSelectABackendAccountModelEffortOrInitialPrompt": "A custom command cannot select a backend account, model, effort or initial prompt",
+  "server.theCustomCommandIsTooLongForTheTerminal": "The custom command is too long for the terminal",
+  "server.unknownOrDisabledAgentPreset": "Unknown or disabled agent preset",
+  "server.agentLaunchOptionsAreUnavailable": "Agent launch options are unavailable",
+  "server.unreadLaunchOptionsPreventApplyingTheSelectedSettings": "Unread launch options prevent applying the selected settings",
+  "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch": "Launch options already supply a prompt or select a non-interactive launch",
+  "server.agentLaunchCommandIsUnavailable": "Agent launch command is unavailable",
+  "server.newSessionIncarnationUnverified": "New session incarnation could not be verified",
+  "server.reviewSessionTitle": "Review the session title in an updated Mesh page before approving"
 }
