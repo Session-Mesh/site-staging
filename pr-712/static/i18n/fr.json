@@ -2740,5 +2740,21 @@
   "paneActions.header.localReaders": {
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"
-  }
+  },
+  "server.invalidSessionListFolder": "Dossier de la liste des sessions invalide",
+  "server.invalidNativeStartupArguments": "Arguments de démarrage natif invalides",
+  "server.nativeStartupCommandIsTooLong": "La commande de démarrage natif est trop longue",
+  "server.invalidRequestFields": "Champs de demande invalides",
+  "server.reviewTheSessionRequestDetailsInAnUpdatedMeshPageBeforeApproving": "Examinez les détails de la demande dans une page Mesh à jour avant de l’approuver",
+  "server.workingDirectoryMustBeAnAbsolutePath": "Le répertoire de travail doit être un chemin absolu",
+  "server.workingDirectoryIsMissingOrInaccessible": "Le répertoire de travail est absent ou inaccessible",
+  "server.unsupportedReasoningEffort": "Effort de raisonnement non pris en charge",
+  "server.initialPromptIsAmbiguousWithACliCommand": "Le prompt initial peut être interprété comme une commande CLI",
+  "server.aCustomCommandCannotSelectABackendAccountModelEffortOrInitialPrompt": "Une commande personnalisée ne permet pas de choisir le compte, le modèle, l’effort ou le prompt initial",
+  "server.theCustomCommandIsTooLongForTheTerminal": "La commande personnalisée est trop longue pour le terminal",
+  "server.unknownOrDisabledAgentPreset": "Préréglage d’agent inconnu ou désactivé",
+  "server.agentLaunchOptionsAreUnavailable": "Options de lancement de l’agent indisponibles",
+  "server.unreadLaunchOptionsPreventApplyingTheSelectedSettings": "Des options de lancement illisibles empêchent d’appliquer les réglages sélectionnés",
+  "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch": "Les options fournissent déjà un prompt ou demandent un lancement non interactif",
+  "server.agentLaunchCommandIsUnavailable": "Commande de lancement de l’agent indisponible"
 }
