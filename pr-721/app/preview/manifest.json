@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "768f110b71319fcb19959508d94a550ae4a0bda9",
+  "source_commit": "d0af32422d048612c117daa86f81655318668231",
   "files": [
     {
       "path": "app/callback.html",
@@ -140,7 +140,7 @@
     },
     {
       "path": "static/sessions-progress.js",
-      "sha256": "958088dc1617bf1df46fd96b453bbbe47abc45f56c1211362843462aacd5b870"
+      "sha256": "f235c6e7ed7bad8747d151efcd4f38b1ce64cb13081418f9d3db2f3da3b94c49"
     },
     {
       "path": "static/shortcuts.js",
