@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "source_commit": "ff83fca8aad9521578a4409963d7f865448a400c",
+  "source_commit": "5a45aef250dc35e75aced8a73fa11b604be92e55",
   "files": [
     {
       "path": "app/callback.html",
-      "sha256": "4ab7e94f2ca0ca6c40be39284498f437c4a7814c230fc5f577864ee9ef139a53"
+      "sha256": "9cfdcb3830489554a3a54568e681f4d6af284b7fcf06aafe68644b56f54a5b22"
     },
     {
       "path": "app/index.html",
-      "sha256": "051212c1a0b9e33e032ec61487ef85a80e4f35962f3352c6a2c812d18fa1cd29"
+      "sha256": "0e9cabeae5152f5c420207ec1c629bfc4ee1e306a186ad7e62cb623c89113dd5"
     },
     {
       "path": "app/preview/README.txt",
@@ -16,7 +16,7 @@
     },
     {
       "path": "app/preview/index.html",
-      "sha256": "adf10d1c3de15224c72c0179ac6f12bccd5ec0ba53528cac21178e537f162f35"
+      "sha256": "2390e04dda2031ea7bf5af892aa483094453bee2e9eafce1093db63e198bf829"
     },
     {
       "path": "assets/favicon.svg",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "402d814d79356482f47a5632fb86105696e06eed3c13b31c1a6267e58e422448"
+      "sha256": "3d3780fb720e504cfb879fe1a551b31f14d36b282b2c10c5f0be7ac47086dbee"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "18a346c1d5a5f7e836ea2fb5b285dede27247b26d5234200e51bf372804dac78"
+      "sha256": "075a62d7049e32575be86e7720bbccb3fcb8a20737697c313ec4991d85158e8f"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "2f95401eba176e72c5d2a4e8a873278859b239bf8075a6cab249720c5bf81ada"
+      "sha256": "efdf437332b65ab37c293953e5de2e340d09b0e50b1af82a5cbe654d844a5e71"
     },
     {
       "path": "static/i18n/languages.json",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "105080e3544523e539f98a879cbbfcad591b7b3829314f89ad908484ca34e31b"
+      "sha256": "f6d8edd0a5ffae1a593775d0c2e3ee92559e6bb1e30e2b04b170e82870671f7c"
     },
     {
       "path": "static/preview-paths.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "505429a231cc74394a39726c26379151d9d0842e2f6a24e4ac11dbbf103646fd"
+      "sha256": "e51cde29c59a4f962558f20c2d279f71beb09cda7b8f8c432162f6e6567254f9"
     },
     {
       "path": "static/terminal-links.js",
