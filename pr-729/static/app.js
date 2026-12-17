@@ -865,7 +865,21 @@ function sessionInfoRows(body) {
       const url = new URL(row.url);
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
-      return [{label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null}];
+      const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
+      // Forge watch rows only: the grant that "Stop watching" revokes, or that "Resume watching"
+      // resumes on a stopped row (never both), and whether it was approved automatically. Other
+      // connectors never set them.
+      if (MeshPaneActions.validForgeWatchId(row.revoke)) entry.revoke = row.revoke;
+      else if (MeshPaneActions.validForgeWatchId(row.resume)) entry.resume = row.resume;
+      if (row.automatic === true) entry.automatic = true;
+      // An approved forge watch that is not active yet (its baseline read is running or failed).
+      if (entry.revoke && row.notWatchingYet === true) entry.notWatchingYet = true;
+      // A forge watch stopped because its event history is full: no control, it cannot be resumed.
+      if (!entry.revoke && !entry.resume && row.limitReached === true) entry.limitReached = true;
+      if (!entry.revoke && !entry.resume && !entry.limitReached && row.restartPending === true) {
+        entry.restartPending = true;
+      }
+      return [entry];
     } catch { return []; }
   });
 }
@@ -2145,11 +2159,13 @@ class Pane {
     const c = this.conn;
     if (!c || c.closed || this.id !== c.name || active !== this) return false;
     c.focusRequested = true;
+    c.focusRevision = meshCacheFocusRevision;
     return this.applySelectedTerminalFocus(c);
   }
   applySelectedTerminalFocus(c) {
     if (!c?.focusRequested) return false;
-    if (c.closed || this.conn !== c || this.id !== c.name || active !== this) {
+    if (c.closed || this.conn !== c || this.id !== c.name || active !== this
+        || c.focusRevision !== meshCacheFocusRevision) {
       c.focusRequested = false;
       return false;
     }
@@ -3022,7 +3038,7 @@ class Pane {
     const box = $(".detail", this.el);
     box.hidden = false;
     if (this.hist?.key !== id) {
-      const request = this.hist = { key: id, d: hist.by.get(id) || null };
+      const request = this.hist = { key: id, summary: hist.by.get(id) || null, d: null };
       box.innerHTML = `<div class="card hist"><p class="mute">${esc(t("hist.loading"))}</p></div>`;
       this.header();
       saveLayout();
@@ -3103,7 +3119,7 @@ class Pane {
     const isBoard = s?.kind === "board";
     const isDemo = s?.kind === "demo";
     const isContext = s?.kind === "contextual-diff";
-    const h = !s && this.hist?.d;
+    const h = !s && (this.hist?.d || this.hist?.summary);
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
     this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
     const title = s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
@@ -3215,7 +3231,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip}) => {
+    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3233,12 +3249,105 @@ class Pane {
         item.append(description);
       }
       if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      if (automatic) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-automatic";
+        note.textContent = t("pane.forgeWatchAutomatic");
+        item.append(" ", note);
+      }
+      if (notWatchingYet) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-not-watching";
+        note.textContent = t("pane.forgeWatchNotWatchingYet");
+        item.append(" ", note);
+      }
+      if (limitReached) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-stopped p-provenance-limit";
+        note.textContent = t("pane.forgeWatchLimitReached");
+        item.append(" ", note);
+      }
+      if (revoke) {
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.className = "btn sm danger p-provenance-stop";
+        stop.dataset.revoke = revoke;
+        stop.textContent = t("pane.forgeWatchStop");
+        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label}));
+        stop.addEventListener("click", () => { void this.stopWatching(stop, item, label, revoke); });
+        item.append(" ", stop);
+        if (focused?.dataset?.revoke === revoke) nextFocus = stop;
+      }
+      if (resume || restartPending) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-stopped";
+        note.textContent = t(restartPending ? "pane.forgeWatchRestartPending" : "pane.forgeWatchStopped");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn sm p-provenance-resume";
+        button.textContent = t("pane.forgeWatchResume");
+        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
+        button.disabled = restartPending === true;
+        if (resume) {
+          button.dataset.resume = resume;
+          button.addEventListener("click", () => {
+            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+          });
+          if (focused?.dataset?.resume === resume) nextFocus = button;
+        }
+        item.append(" ", note, " ", button);
+      }
       return item;
     });
     this.infoLinks.setAttribute("aria-label", t("pane.connectorLinks"));
     this.infoLinks.replaceChildren(...entries);
     this.infoLinks.hidden = entries.length === 0;
     if (focused && this.sessionInfoVisible()) (nextFocus || $("summary", this.infoDisclosure)).focus({preventScroll: true});
+  }
+
+  // "Stop watching" on a forge watch row: confirmed, then the grant is stopped; Info reloads on
+  // success (the row shows it stopped, with "Resume watching").
+  async stopWatching(button, item, label, grant) {
+    if (button.disabled || !confirm(t("pane.forgeWatchStopConfirm", {label}))) return;
+    await this.forgeWatchAction(button, item, grant, "revoke", t("pane.forgeWatchStopFailed"));
+  }
+
+  // Post `{}` to a grant's revoke or resume route. Info reloads on success, and on 404 (stopped or
+  // resumed elsewhere, which the reload shows); an error line stays under the row otherwise.
+  async forgeWatchAction(button, item, grant, action, failure) {
+    if (button.disabled) return;
+    button.disabled = true;
+    item.querySelector(".p-provenance-error")?.remove();
+    let ok = false;
+    try {
+      const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/${action}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      ok = response.ok || response.status === 404;
+    } catch { ok = false; }
+    if (ok) { void this.refreshSessionInfoAfterChange(); return; }
+    button.disabled = false;
+    if (!item.isConnected) return;
+    const error = document.createElement("span");
+    error.className = "p-provenance-error";
+    error.setAttribute("role", "alert");
+    error.textContent = failure;
+    item.append(error);
+  }
+
+  // After a grant was stopped or resumed: a Session Info read already in flight may predate the
+  // change, so it is abandoned and a new one starts; its rows are rendered even when unchanged, which
+  // also restores the clicked control.
+  refreshSessionInfoAfterChange() {
+    const pending = this.infoRequest;
+    if (pending) {
+      this.infoRequest = null;
+      clearTimeout(pending.timer);
+      paneTargets.release(pending.target);
+      pending.controller.abort();
+    }
+    this.infoRowsKey = undefined;
+    return this.refreshSessionInfo();
   }
 
   async refreshSessionInfo() {
@@ -3474,7 +3583,7 @@ class Pane {
       initializing: true, cacheRestore: opts.cacheRestore === true,
       waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
-      focusRequested: opts.focusTerminal === true, draining: true };
+      focusRequested: opts.focusTerminal === true, focusRevision: meshCacheFocusRevision, draining: true };
     this.conn = c;
     // The old draft belongs to the previous connection; re-evaluate it only
     // after the new incarnation is known, including a legacy/no-ACK terminal.
@@ -6921,38 +7030,72 @@ document.addEventListener("click", event => {
   accountSwitchPane = pane;
   void accountSwitchPicker.open(badge);
 });
-const agentMailConsentDialog = $("#dlg-agent-mail-consent");
+// The owner approval prompts: one dialog and one gate each, wired alike. `keys` names the
+// catalog keys of what became of a request (previousWithdrawn, previousAnsweredElsewhere,
+// withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
+function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision}) {
+  const prompt = createPrompt(dialog, {
+    blocked: () => document.querySelector("dialog:modal") !== null,
+    describe,
+    // The next prompt opens over #flash, which the modal dialog makes inert: what became of the
+    // previous request is said again inside the dialog, in its status line.
+    notice: (notice) => {
+      status.textContent = notice === "withdrawn" ? t(keys.previousWithdrawn)
+        : notice === "answeredElsewhere" ? t(keys.previousAnsweredElsewhere) : "";
+    },
+    withdrawn: () => flash(t(keys.withdrawn), 4000),
+  });
+  return createGate({
+    choose: prompt.choose,
+    withdraw: prompt.withdraw,
+    answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
+    decide: async (id, answer) => {
+      try {
+        const response = await requestLocal(decision(id), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: answer }),
+        });
+        return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
+      } catch { return "retry"; }
+    },
+  });
+}
 const agentMailConsentDescription = $("#agent-mail-consent-description");
-const agentMailConsentStatus = $("#agent-mail-consent-status");
-const agentMailConsentPrompt = MeshPaneActions.createAgentMailConsentPrompt(agentMailConsentDialog, {
-  blocked: () => document.querySelector("dialog:modal") !== null,
+const agentMailConsentGate = ownerApproval({
+  prompt: MeshPaneActions.createAgentMailConsentPrompt, gate: MeshPaneActions.createAgentMailConsentGate,
+  dialog: $("#dlg-agent-mail-consent"), status: $("#agent-mail-consent-status"),
+  keys: {
+    previousWithdrawn: "agentMail.previousWithdrawn", previousAnsweredElsewhere: "agentMail.previousAnsweredElsewhere",
+    withdrawn: "agentMail.withdrawn", answeredElsewhere: "agentMail.answeredElsewhere",
+  },
   describe: (request) => {
     const started = new Date(request.source.created * 1000).toLocaleString(MeshI18n.locale());
     agentMailConsentDescription.textContent = t("agentMail.consentDescription",
       { source: request.source.id, agent: request.source.agent, started, target: request.target.id });
   },
-  // The next prompt opens over #flash, which the modal dialog makes inert: what became of the
-  // previous request is said again inside the dialog, in its status line.
-  notice: (notice) => {
-    agentMailConsentStatus.textContent = notice === "withdrawn" ? t("agentMail.previousWithdrawn")
-      : notice === "answeredElsewhere" ? t("agentMail.previousAnsweredElsewhere") : "";
-  },
-  withdrawn: () => flash(t("agentMail.withdrawn"), 4000),
+  decision: (id) => `/api/agent-mail/consent/${encodeURIComponent(id)}/decision`,
 });
-const agentMailConsentGate = MeshPaneActions.createAgentMailConsentGate({
-  choose: agentMailConsentPrompt.choose,
-  withdraw: agentMailConsentPrompt.withdraw,
-  answeredElsewhere: () => flash(t("agentMail.answeredElsewhere")),
-  decide: async (id, decision) => {
-    try {
-      const response = await requestLocal(`/api/agent-mail/consent/${encodeURIComponent(id)}/decision`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
-      });
-      return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
-    } catch { return "retry"; }
+// Forge watch requests (the listing's forgeWatchRequests): the same gate and dialog as the agent
+// messages above, with the answers "no" and "yes". Only requests of a listed session are asked.
+const forgeWatchRequestDescription = $("#forge-watch-request-description");
+const forgeWatchRequestGate = ownerApproval({
+  prompt: MeshPaneActions.createForgeWatchRequestPrompt, gate: MeshPaneActions.createForgeWatchRequestGate,
+  dialog: $("#dlg-forge-watch-request"), status: $("#forge-watch-request-status"),
+  keys: {
+    previousWithdrawn: "forgeWatch.previousWithdrawn", previousAnsweredElsewhere: "forgeWatch.previousAnsweredElsewhere",
+    withdrawn: "forgeWatch.withdrawn", answeredElsewhere: "forgeWatch.answeredElsewhere",
   },
+  describe: (request) => {
+    forgeWatchRequestDescription.textContent = MeshPaneActions.describeForgeWatchRequest(request, t);
+  },
+  decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
 });
+let forgeWatchAutoApprove = false;
+function considerForgeWatch(next) {
+  forgeWatchAutoApprove = next.forgeWatch?.autoApprove === true;
+  void forgeWatchRequestGate.consider(MeshPaneActions.listedForgeWatchRequests(next.forgeWatchRequests,
+    next.mesh.filter((row) => row?.kind === "mesh")));
+}
 
 const mailboxPanel = MeshPaneActions.createMailboxPanel({
   dialog: $("#dlg-mailbox"), session: $("#mailbox-session"), body: $("#mailbox-body"),
@@ -6960,6 +7103,7 @@ const mailboxPanel = MeshPaneActions.createMailboxPanel({
   t, locale: () => MeshI18n.locale(),
   wakeUnconfirmed: (name, created) =>
     data.mesh.some((row) => row.name === name && row.created === created && row.wake_unconfirmed === true),
+  forgeWatchAutoApprove: () => forgeWatchAutoApprove,
   load: async (name, created) => {
     try {
       const query = new URLSearchParams({ session: name, created: String(created) });
@@ -7573,6 +7717,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
       void sessionRequestGate.consider(next.sessionRequests);
       mailboxPanel.note(next.agentMailConsent);
       void agentMailConsentGate.consider(next.agentMailConsent);
+      considerForgeWatch(next);
     }
     activityRanking = MeshSessionActivity.update(activityRanking, [...next.mesh, ...next.external],
       next.management, typeof next.now === "number" ? next.now : Date.now() / 1000);
@@ -11237,7 +11382,8 @@ function accountChoice() {
     if (!managed || option.disabled) return {refused: t("new.managedProfileRefused")};
     return {managed, selection: option.value};
   }
-  if (!option?.value) return {};
+  // Only an explicit no-profile declaration makes a remembered alias irrelevant.
+  if (!option?.value || owner?.account?.profilePolicy === null) return {};
   if (option.dataset.gone) return { refused: t("new.accountGone", { id: option.value }) };
   if (option.disabled || !owner?.account?.profilePolicy) return { refused: t("server.accountNoFolder", {
     label: option.text, agent: owner?.account?.profilePolicy?.label || owner?.name || form.preset.value }) };
@@ -12084,7 +12230,7 @@ window.addEventListener("pagehide", (event) => {
   else disposeLocalPage();
 });
 window.addEventListener("pageshow", (event) => {if (event.persisted) void resumeLocalPage();});
-// Cached focus must not overtake a choice made while inventory or the socket waited.
+// Cached or selected terminal focus must not overtake a newer choice while its socket waited.
 document.addEventListener("focusin", () => { meshCacheFocusRevision++; });
 function retirePageInput(preserveDraft = false) {
   if (preserveDraft && composeOwner?.open && !composeOwner.pending && cdlg.open && ctext.value) {
