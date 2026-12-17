@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "4eb07cf64f06de8ece73f7cfd35a7eae15208d2a",
+  "source_commit": "3e891f1f513d98d70f5480080871f7c3588528e3",
   "files": [
     {
       "path": "app/callback.html",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "85a2b7935e8158903637b9f6345f648b5c3b409f16d89fa99bab23d2618a2247"
+      "sha256": "9b7816fdcb2f1bbe2486a9570f57eafb651c2e122544b8ebd8b79f0414c8029b"
     },
     {
       "path": "static/preview-paths.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "static/projects.js",
-      "sha256": "2bf2103042ff3d44bd50cc7dc130cac6f962ee71e02b897edef23122df2753b3"
+      "sha256": "084411d88a5508cb7b2c8c8be8376e6fbb73dde11ee163d820af565b74fc0e8c"
     },
     {
       "path": "static/public-account-callback-bootstrap.js",
