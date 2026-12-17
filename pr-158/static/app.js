@@ -889,7 +889,21 @@ function sessionInfoRows(body) {
       const url = new URL(row.url);
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
-      return [{label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null}];
+      const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
+      // Forge watch rows only: the grant that "Stop watching" revokes, or that "Resume watching"
+      // resumes on a stopped row (never both), and whether it was approved automatically. Other
+      // connectors never set them.
+      if (MeshPaneActions.validForgeWatchId(row.revoke)) entry.revoke = row.revoke;
+      else if (MeshPaneActions.validForgeWatchId(row.resume)) entry.resume = row.resume;
+      if (row.automatic === true) entry.automatic = true;
+      // An approved forge watch that is not active yet (its baseline read is running or failed).
+      if (entry.revoke && row.notWatchingYet === true) entry.notWatchingYet = true;
+      // A forge watch stopped because its event history is full: no control, it cannot be resumed.
+      if (!entry.revoke && !entry.resume && row.limitReached === true) entry.limitReached = true;
+      if (!entry.revoke && !entry.resume && !entry.limitReached && row.restartPending === true) {
+        entry.restartPending = true;
+      }
+      return [entry];
     } catch { return []; }
   });
 }
@@ -3280,7 +3294,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip}) => {
+    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3298,12 +3312,105 @@ class Pane {
         item.append(description);
       }
       if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      if (automatic) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-automatic";
+        note.textContent = t("pane.forgeWatchAutomatic");
+        item.append(" ", note);
+      }
+      if (notWatchingYet) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-not-watching";
+        note.textContent = t("pane.forgeWatchNotWatchingYet");
+        item.append(" ", note);
+      }
+      if (limitReached) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-stopped p-provenance-limit";
+        note.textContent = t("pane.forgeWatchLimitReached");
+        item.append(" ", note);
+      }
+      if (revoke) {
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.className = "btn sm danger p-provenance-stop";
+        stop.dataset.revoke = revoke;
+        stop.textContent = t("pane.forgeWatchStop");
+        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label}));
+        stop.addEventListener("click", () => { void this.stopWatching(stop, item, label, revoke); });
+        item.append(" ", stop);
+        if (focused?.dataset?.revoke === revoke) nextFocus = stop;
+      }
+      if (resume || restartPending) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-stopped";
+        note.textContent = t(restartPending ? "pane.forgeWatchRestartPending" : "pane.forgeWatchStopped");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn sm p-provenance-resume";
+        button.textContent = t("pane.forgeWatchResume");
+        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
+        button.disabled = restartPending === true;
+        if (resume) {
+          button.dataset.resume = resume;
+          button.addEventListener("click", () => {
+            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+          });
+          if (focused?.dataset?.resume === resume) nextFocus = button;
+        }
+        item.append(" ", note, " ", button);
+      }
       return item;
     });
     this.infoLinks.setAttribute("aria-label", t("pane.connectorLinks"));
     this.infoLinks.replaceChildren(...entries);
     this.infoLinks.hidden = entries.length === 0;
     if (focused && this.sessionInfoVisible()) (nextFocus || $("summary", this.infoDisclosure)).focus({preventScroll: true});
+  }
+
+  // "Stop watching" on a forge watch row: confirmed, then the grant is stopped; Info reloads on
+  // success (the row shows it stopped, with "Resume watching").
+  async stopWatching(button, item, label, grant) {
+    if (button.disabled || !confirm(t("pane.forgeWatchStopConfirm", {label}))) return;
+    await this.forgeWatchAction(button, item, grant, "revoke", t("pane.forgeWatchStopFailed"));
+  }
+
+  // Post `{}` to a grant's revoke or resume route. Info reloads on success, and on 404 (stopped or
+  // resumed elsewhere, which the reload shows); an error line stays under the row otherwise.
+  async forgeWatchAction(button, item, grant, action, failure) {
+    if (button.disabled) return;
+    button.disabled = true;
+    item.querySelector(".p-provenance-error")?.remove();
+    let ok = false;
+    try {
+      const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/${action}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      ok = response.ok || response.status === 404;
+    } catch { ok = false; }
+    if (ok) { void this.refreshSessionInfoAfterChange(); return; }
+    button.disabled = false;
+    if (!item.isConnected) return;
+    const error = document.createElement("span");
+    error.className = "p-provenance-error";
+    error.setAttribute("role", "alert");
+    error.textContent = failure;
+    item.append(error);
+  }
+
+  // After a grant was stopped or resumed: a Session Info read already in flight may predate the
+  // change, so it is abandoned and a new one starts; its rows are rendered even when unchanged, which
+  // also restores the clicked control.
+  refreshSessionInfoAfterChange() {
+    const pending = this.infoRequest;
+    if (pending) {
+      this.infoRequest = null;
+      clearTimeout(pending.timer);
+      paneTargets.release(pending.target);
+      pending.controller.abort();
+    }
+    this.infoRowsKey = undefined;
+    return this.refreshSessionInfo();
   }
 
   async refreshSessionInfo() {
@@ -5687,15 +5794,28 @@ function pinnedHtml(query) {
   return `<section class="pinned-sessions"><button class="group ${f ? "folded" : ""}" data-group="pins" title="${esc(t("pins.groupTitle"))}">
     <span class="chev">▾</span><span>${esc(t("pins.groupLabel"))}</span><span class="count">${pins.length}</span></button>` +
     (f ? "" : pins.map(p => {
-      const live = liveOf(p.id, p.agent);
-      const id = live?.kind === "mesh" ? live.id : `h:${p.agent}:${p.id}`;
-      const shownLabel = live?.kind === "mesh" ? label(live) : pinLabel(p);
-      const hint = live?.kind === "mesh" ? t("pins.running") : pinGuessed(p) ? t("pins.guessed") : t("pins.openCard");
+      const session = liveOf(p.id, p.agent);
+      const live = session?.kind === "mesh" ? session : null;
+      const id = live?.id ?? `h:${p.agent}:${p.id}`;
+      const shownLabel = live ? label(live) : pinLabel(p);
+      const st = session ? state(session) : "hist";
+      const meta = live ? sessionStatusHtml(live, st) + esc(sessionLocation(live))
+        : esc(t(pinGuessed(p) ? "pins.guessed" : "pins.openCard"));
       const scope = p.scope === "device" ? "device" : "shared";
-      const scopeLabel = t(scope === "device" ? "pins.scopeDevice" : "pins.scopeShared");
       const changeLabel = t(scope === "device" ? "pins.makeShared" : "pins.makeDevice");
       const key = esc(Progress.pinKey(p));
-      return `<div class="pin-row" data-pin-key="${key}"><span class="pin-drag-handle" data-pin-key="${key}" tabindex="0" role="button" aria-label="${esc(t("pins.reorderLabel", { label: shownLabel }))}" aria-describedby="pin-reorder-help" title="${esc(t("pins.reorderHelp"))}">⠿</span><button class="item hitem" data-id="${esc(id)}"><div class="top"><span class="dot ${live ? state(live) : "hist"}"></span><span class="name">${esc(shownLabel)}</span>${live?.kind === "mesh" ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div><div class="meta">${esc(hint)} · ${esc(scopeLabel)}</div></button>${persistsInBrowser() ? `<button class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-label="${esc(changeLabel)}" title="${esc(changeLabel)}">⇄</button>` : ""}<button class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button></div>`;
+      return `<div class="pin-row" data-pin-key="${key}">
+        <button type="button" class="item hitem pin-open" data-id="${esc(id)}" data-pin-key="${key}" aria-describedby="pin-reorder-help">
+          <div class="top"><span class="dot ${st}" aria-hidden="true"></span><span class="name">${esc(shownLabel)}</span>${live ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div>
+          <div class="meta">${meta}</div>
+        </button>
+        <div class="pin-actions">
+          <button type="button" class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button>
+          ${persistsInBrowser() ? `<button type="button" class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-pressed="${scope === "shared"}" aria-label="${esc(t("pins.shareAcrossDevices", { label: shownLabel }))}" title="${esc(changeLabel)}">
+            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/></svg></span>
+          </button>` : ""}
+        </div>
+      </div>`;
     }).join("")) + `</section>`;
 }
 
@@ -5789,6 +5909,14 @@ function syncAccountBadges(skipHeld = false) {
   }
 }
 
+function sessionLocation(s) {
+  return s.kind === "mesh" ? `${s.name} · ${short(s.cwd)}` : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
+}
+
+function sessionStatusHtml(s, st) {
+  return STATE_TEXT[st] ? `<span class="st ${st}">${esc(t(STATE_TEXT[st]))}${st === "wait" && s.agent.since ? ` · ${esc(ago(s.agent.since))}` : ""}</span> · ` : "";
+}
+
 function itemHtml(s, opts = {}) {
   const a = s.agent;
   // A Mesh-launched CLI can be known even when it has no transcript/status or
@@ -5797,12 +5925,12 @@ function itemHtml(s, opts = {}) {
   const tag = a ? `<span class="tag ${esc(a.type)}">${esc(a.type)}</span>`
     : s.known_agent ? `<span class="tag known-agent" title="${esc(t("list.knownAgentTitle"))}">${esc(s.known_agent)}</span>`
     : `<span class="tag">${esc((s.cmd || "").split(" ")[0].split("/").pop())}</span>`;
-  const where = s.kind === "mesh" ? `${s.name} · ${short(s.cwd)}` : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
+  const where = sessionLocation(s);
   const shown = panes.some((p) => p.id === s.id), here = active?.id === s.id;
   const sure = rowAuthoritative(s), rowSt = s.kind === "mesh" ? Progress.rowState(s, hostSilence.silent()) : "ready";
   const drag = s.kind === "mesh" && sure ? ` draggable="true" title="${esc(t("list.itemDragTitle"))}"` : "";
   const st = state(s), mine = st === "wait" || st === "unread";
-  const stText = STATE_TEXT[st] ? `<span class="st ${st}">${esc(t(STATE_TEXT[st]))}${st === "wait" && a.since ? ` · ${esc(ago(a.since))}` : ""}</span> · ` : "";
+  const stText = sessionStatusHtml(s, st);
   const changed = s.kind === "mesh" && boardModified.has(s.id);
   const readers = s.kind === "mesh" ? MeshPaneActions.localReaders(localClientsState, s.name, s.created) : 0;
   const readersLabel = readers ? t("paneActions.header.localReaders", { n: readers }) : "";
@@ -6002,7 +6130,7 @@ let renderedActiveOrder = null;
 
 function releaseListReorder() {
   queueMicrotask(() => {
-    if (listPointerHeld || listBusy || pinReorderBusy || document.activeElement?.closest?.("#list .item, #list .pin-remove, #list .pin-drag-handle")) return;
+    if (listPointerHeld || listBusy || pinReorderBusy || document.activeElement?.closest?.("#list .item, #list .pin-remove")) return;
     if (pendingListRender) renderList();
   });
 }
@@ -6015,7 +6143,7 @@ document.addEventListener("pointercancel", () => { listPointerHeld = false; rele
 // The focus leaving a row for another one (Tab, the arrows) keeps the render held back: run between the
 // two, it would replace the row about to get the focus, and the focus would fall to the page.
 $("#list").addEventListener("focusout", (event) => {
-  if (event.relatedTarget?.closest?.("#list .item, #list .pin-remove, #list .pin-drag-handle")) return;
+  if (event.relatedTarget?.closest?.("#list .item, #list .pin-remove")) return;
   releaseListReorder();
 });
 
@@ -6059,9 +6187,9 @@ function drawList(fromScroll = false) {
 function renderList(completedDrop = false) {
   pinReorder.refresh();
   const provenanceFocus = document.activeElement?.matches("#list .portfolio-provenance summary");
-  const focusedRow = document.activeElement?.closest?.("#list .item, #list .pin-remove, #list .pin-drag-handle");
-  const restorePinKey = completedDrop && focusedRow?.matches(".pin-drag-handle") ? focusedRow.dataset.pinKey : null;
-  const restoreFocusId = completedDrop ? focusedRow?.dataset.id : null;
+  const focusedRow = document.activeElement?.closest?.("#list .item, #list .pin-remove");
+  const restorePinKey = completedDrop && focusedRow?.matches(".pin-open") ? focusedRow.dataset.pinKey : null;
+  const restoreFocusId = completedDrop && !restorePinKey ? focusedRow?.dataset.id : null;
   const retriedId = document.activeElement?.closest?.("#list .row-retry")?.dataset.retry;   // its row may lose the button
   if (listBusy || listPointerHeld || pinReorderBusy || (focusedRow && !completedDrop)) {
     syncAccountBadges();
@@ -6100,7 +6228,7 @@ function renderList(completedDrop = false) {
   pendingListRender = false;
   renderedActiveOrder = activeOrder;
   if (restoreFocusId) listItem(restoreFocusId)?.focus({ preventScroll: true });
-  if (restorePinKey) Array.from($("#list").querySelectorAll(".pin-drag-handle"))
+  if (restorePinKey) Array.from($("#list").querySelectorAll(".pin-open"))
     .find(el => el.dataset.pinKey === restorePinKey)?.focus({ preventScroll: true });
   if (retriedId && !$("#list").contains(document.activeElement)) listItem(retriedId)?.focus({ preventScroll: true });
   if (provenanceFocus) $(".portfolio-provenance summary")?.focus({ preventScroll: true });
@@ -6689,6 +6817,10 @@ function openMenuAt(itemEl, e) {
 $("#list").addEventListener("contextmenu", (e) => {
   const itemEl = e.target.closest(".item");
   if (!itemEl || e.target.closest(".rename")) return;
+  if (itemEl.matches(".pin-open") && (e.pointerType === "touch" || e.sourceCapabilities?.firesTouchEvents)) {
+    e.preventDefault();
+    return;
+  }
   if (ctxMenu?.id === itemEl.dataset.id && e.timeStamp - (ctxMenu.at ?? 0) < 400) return e.preventDefault();   // the long press already did
   if (openMenuAt(itemEl, e)) e.preventDefault();
 });
@@ -6706,7 +6838,7 @@ $("#list").addEventListener("keydown", (e) => {
   $("#list").addEventListener("pointerdown", (e) => {
     cancel();
     const itemEl = e.pointerType === "touch" && e.target.closest(".item");
-    if (!itemEl || e.target.closest(".rename")) return;
+    if (!itemEl || itemEl.matches(".pin-open") || e.target.closest(".rename")) return;
     press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
       press = null;
       if (openMenu(itemEl.dataset.id, e.clientX, e.clientY)) { swallowClick = true; ctxMenu.at = performance.now(); }
@@ -6978,9 +7110,14 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
-      if (response.status === 409) {
+      if (response.status === 409 || response.status === 404) {
         const body = await response.json().catch(() => null);
-        return body?.error === "stale-options" ? "retry" : "stale";
+        // The refusal names its cause in body.error: "stale-options" (ask again with the new revision),
+        // "lease-lost" (claim again), "request-missing" (404: expired or removed), "decision-conflict"
+        // (already decided) or "decision-invalid". Only stale-options is told apart here for now; a 404
+        // without a code is not a refusal of the request, so it stays a "retry".
+        if (body?.error === "stale-options") return "retry";
+        return response.status === 409 || body?.error === "request-missing" ? "stale" : "retry";
       }
       return "retry";
     } catch { return "retry"; }
@@ -7035,38 +7172,89 @@ document.addEventListener("click", event => {
   accountSwitchPane = pane;
   void accountSwitchPicker.open(badge);
 });
-const agentMailConsentDialog = $("#dlg-agent-mail-consent");
+// The owner approval prompts: one dialog and one gate each, wired alike. `keys` names the
+// catalog keys of what became of a request (previousWithdrawn, previousAnsweredElsewhere,
+// withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
+function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision}) {
+  const prompt = createPrompt(dialog, {
+    blocked: () => document.querySelector("dialog:modal") !== null,
+    describe,
+    // The next prompt opens over #flash, which the modal dialog makes inert: what became of the
+    // previous request is said again inside the dialog, in its status line.
+    notice: (notice) => {
+      status.textContent = notice === "withdrawn" ? t(keys.previousWithdrawn)
+        : notice === "answeredElsewhere" ? t(keys.previousAnsweredElsewhere) : "";
+    },
+    withdrawn: () => flash(t(keys.withdrawn), 4000),
+  });
+  return createGate({
+    choose: prompt.choose,
+    withdraw: prompt.withdraw,
+    answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
+    decide: async (id, answer) => {
+      try {
+        const response = await requestLocal(decision(id), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: answer }),
+        });
+        return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
+      } catch { return "retry"; }
+    },
+  });
+}
 const agentMailConsentDescription = $("#agent-mail-consent-description");
-const agentMailConsentStatus = $("#agent-mail-consent-status");
-const agentMailConsentPrompt = MeshPaneActions.createAgentMailConsentPrompt(agentMailConsentDialog, {
-  blocked: () => document.querySelector("dialog:modal") !== null,
+const agentMailConsentGate = ownerApproval({
+  prompt: MeshPaneActions.createAgentMailConsentPrompt, gate: MeshPaneActions.createAgentMailConsentGate,
+  dialog: $("#dlg-agent-mail-consent"), status: $("#agent-mail-consent-status"),
+  keys: {
+    previousWithdrawn: "agentMail.previousWithdrawn", previousAnsweredElsewhere: "agentMail.previousAnsweredElsewhere",
+    withdrawn: "agentMail.withdrawn", answeredElsewhere: "agentMail.answeredElsewhere",
+  },
   describe: (request) => {
     const started = new Date(request.source.created * 1000).toLocaleString(MeshI18n.locale());
     agentMailConsentDescription.textContent = t("agentMail.consentDescription",
       { source: request.source.id, agent: request.source.agent, started, target: request.target.id });
   },
-  // The next prompt opens over #flash, which the modal dialog makes inert: what became of the
-  // previous request is said again inside the dialog, in its status line.
-  notice: (notice) => {
-    agentMailConsentStatus.textContent = notice === "withdrawn" ? t("agentMail.previousWithdrawn")
-      : notice === "answeredElsewhere" ? t("agentMail.previousAnsweredElsewhere") : "";
-  },
-  withdrawn: () => flash(t("agentMail.withdrawn"), 4000),
+  decision: (id) => `/api/agent-mail/consent/${encodeURIComponent(id)}/decision`,
 });
-const agentMailConsentGate = MeshPaneActions.createAgentMailConsentGate({
-  choose: agentMailConsentPrompt.choose,
-  withdraw: agentMailConsentPrompt.withdraw,
-  answeredElsewhere: () => flash(t("agentMail.answeredElsewhere")),
-  decide: async (id, decision) => {
-    try {
-      const response = await requestLocal(`/api/agent-mail/consent/${encodeURIComponent(id)}/decision`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
-      });
-      return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
-    } catch { return "retry"; }
+// Forge watch requests (the listing's forgeWatchRequests): the same gate and dialog as the agent
+// messages above, with the answers "no" and "yes". Only requests of a listed session are asked.
+const forgeWatchRequestDescription = $("#forge-watch-request-description");
+const forgeWatchRequestGate = ownerApproval({
+  prompt: MeshPaneActions.createForgeWatchRequestPrompt, gate: MeshPaneActions.createForgeWatchRequestGate,
+  dialog: $("#dlg-forge-watch-request"), status: $("#forge-watch-request-status"),
+  keys: {
+    previousWithdrawn: "forgeWatch.previousWithdrawn", previousAnsweredElsewhere: "forgeWatch.previousAnsweredElsewhere",
+    withdrawn: "forgeWatch.withdrawn", answeredElsewhere: "forgeWatch.answeredElsewhere",
   },
+  describe: (request) => {
+    forgeWatchRequestDescription.textContent = MeshPaneActions.describeForgeWatchRequest(request, t);
+  },
+  decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
 });
+let forgeWatchAutoApprove = false;
+const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
+const forgeWatchStartupMessage = $("#forge-watch-startup-message");
+const forgeWatchTokenLinks = forgeWatchStartupNotice.querySelectorAll("a");
+const forgeWatchStartupMessages = new Map([
+  ["credentials-missing", "forgeWatch.startupCredentialsMissing"],
+  ["credentials-directory", "forgeWatch.startupCredentialsDirectory"],
+  ["startup-failed", "forgeWatch.startupFailed"],
+]);
+function showForgeWatchStartupNotice(settings) {
+  const reason = settings?.enabled === false ? settings.startupNotice : null;
+  const key = forgeWatchStartupMessages.get(reason);
+  const message = key ? t(key) : "";
+  forgeWatchStartupNotice.hidden = !message;
+  if (forgeWatchStartupMessage.textContent !== message) forgeWatchStartupMessage.textContent = message;
+  for (const link of forgeWatchTokenLinks) link.hidden = reason !== "credentials-missing";
+}
+function considerForgeWatch(next) {
+  forgeWatchAutoApprove = next.forgeWatch?.autoApprove === true;
+  showForgeWatchStartupNotice(next.forgeWatch);
+  void forgeWatchRequestGate.consider(MeshPaneActions.listedForgeWatchRequests(next.forgeWatchRequests,
+    next.mesh.filter((row) => row?.kind === "mesh")));
+}
 
 const mailboxPanel = MeshPaneActions.createMailboxPanel({
   dialog: $("#dlg-mailbox"), session: $("#mailbox-session"), body: $("#mailbox-body"),
@@ -7074,6 +7262,7 @@ const mailboxPanel = MeshPaneActions.createMailboxPanel({
   t, locale: () => MeshI18n.locale(),
   wakeUnconfirmed: (name, created) =>
     data.mesh.some((row) => row.name === name && row.created === created && row.wake_unconfirmed === true),
+  forgeWatchAutoApprove: () => forgeWatchAutoApprove,
   load: async (name, created) => {
     try {
       const query = new URLSearchParams({ session: name, created: String(created) });
@@ -7683,6 +7872,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
       void sessionRequestGate.consider(next.sessionRequests);
       mailboxPanel.note(next.agentMailConsent);
       void agentMailConsentGate.consider(next.agentMailConsent);
+      considerForgeWatch(next);
     }
     activityRanking = MeshSessionActivity.update(activityRanking, [...next.mesh, ...next.external],
       next.management, typeof next.now === "number" ? next.now : Date.now() / 1000);
@@ -8232,7 +8422,7 @@ syncMobileChrome();
 {
   let gesture = null;
   const pointers = new Set();
-  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions,.pin-drag-handle');
+  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions');
   const selected = () => String(getSelection() ?? '') || active?.term?.hasSelection();
   const reset = () => { gesture = null; };
   document.addEventListener('pointerdown', event => {
@@ -12206,6 +12396,7 @@ function retirePageInput(preserveDraft = false) {
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   $("#transport-status").hidden = true;
+  showForgeWatchStartupNotice(null);
   clearRenameReceipts(); renameStates.clear();
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);

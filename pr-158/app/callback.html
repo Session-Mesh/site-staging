@@ -113,6 +113,15 @@
 
     <button id="update-bar" class="update-bar" hidden data-i18n="bar.update">New version: reload</button>
     <div id="update-notice" class="update-notice" role="status" hidden></div>
+    <div role="status">
+      <div id="forge-watch-startup-notice" class="update-notice" hidden>
+        <span id="forge-watch-startup-message"></span>
+        <a href="https://github.com/settings/personal-access-tokens/new"
+           target="_blank" rel="noopener noreferrer" data-i18n="forgeWatch.createGitHubToken" hidden>Create a GitHub token</a>
+        <a href="https://gitlab.com/-/user_settings/personal_access_tokens?scopes=read_api"
+           target="_blank" rel="noopener noreferrer" data-i18n="forgeWatch.createGitLabToken" hidden>Create a GitLab personal token</a>
+      </div>
+    </div>
     <div id="transport-status" class="transport-status" role="status" aria-live="polite" hidden data-state="disconnected"></div>
     <div id="transport-status-labels" hidden aria-hidden="true"><span id="transport-status-disconnected" data-i18n="transport.status.disconnected">Disconnected</span><span id="transport-status-connecting" data-i18n="transport.status.connecting">Connecting…</span><span id="transport-status-connected" data-i18n="transport.status.connected">Connection ready</span></div>
     <div id="transport-unavailable" class="transport-unavailable" role="alert" hidden data-i18n="transport.unavailable">Connection unavailable. Reload the page to try again.</div>
@@ -332,6 +341,19 @@
       <button class="btn danger" value="no" data-i18n="mail.refuse">Refuse</button>
       <button class="btn" value="yes" data-i18n="mail.once">Read this time</button>
       <button class="btn primary" value="always" data-i18n="mail.always">Always for this exact session</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlg-forge-watch-request" aria-labelledby="forge-watch-request-title" aria-describedby="forge-watch-request-description forge-watch-request-status">
+  <form method="dialog">
+    <h2 id="forge-watch-request-title" data-i18n="forgeWatch.requestTitle">An agent asks to watch a forge request</h2>
+    <p id="forge-watch-request-description"></p>
+    <p class="mute" data-i18n="forgeWatch.requestHint">Nothing is watched until you approve.</p>
+    <p id="forge-watch-request-status" role="status" aria-live="polite"></p>
+    <div class="agent-mail-consent-actions">
+      <button class="btn ghost" value="later" data-i18n="forgeWatch.later">Later</button>
+      <button class="btn danger" value="no" data-i18n="forgeWatch.refuse">Refuse</button>
+      <button class="btn primary" value="yes" data-i18n="forgeWatch.approve">Approve</button>
     </div>
   </form>
 </dialog>
