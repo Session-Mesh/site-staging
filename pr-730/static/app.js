@@ -6964,9 +6964,35 @@ function sessionRequestTabNonce() {
   }
 }
 let sessionRequestTab = null;
+// An in-page dialog: a background tab or a minimised window cannot show window.confirm(), which answers
+// "no" at once. Closing this one without an answer defers the request; only "No" refuses it.
+const sessionRequestDialog = $("#dlg-session-request");
+const sessionRequestDescription = $("#session-request-description");
+const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], sessionRequestDialog, {
+  blocked: () => document.querySelector("dialog:modal") !== null,
+  describe: (ask) => {
+    sessionRequestDescription.textContent = ask.description;
+    const list = $("#session-request-fields");
+    list.replaceChildren();
+    list.hidden = !ask.fields;
+    for (const [label, raw] of ask.fields || []) {
+      const term = document.createElement("dt");
+      term.textContent = t(label);
+      const item = document.createElement("dd");
+      const value = document.createElement("pre");
+      value.dir = "auto";
+      value.textContent = MeshPaneActions.sessionFieldText(raw);
+      item.append(value);
+      list.append(term, item);
+    }
+  },
+});
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
-  confirm: (message) => confirm(message),
-  approvalDocument: document,
+  // Only a page the owner can see claims a request; the others leave it pending for that page.
+  canAsk: () => document.visibilityState === "visible" && document.hasFocus()
+    && document.querySelector("dialog:modal") === null,
+  choose: sessionRequestPrompt.choose,
+  withdraw: sessionRequestPrompt.withdraw,
   notify: (message) => flash(message),
   claim: async (id, claimNonce) => {
     try {
@@ -6978,6 +7004,8 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
       if (response.status === 409) {
         const body = await response.json().catch(() => null);
         const request = body?.request;
+        // A pending row is the lease lapsing (or never held): claim afresh. Any other state was decided.
+        if (request?.state === "pending") return "expired";
         if (request?.state !== "claimed") return "stale";
         return { kind: "busy", leaseExpiresAt: Number.isFinite(request.lease_expires_at)
           ? request.lease_expires_at : null };
@@ -7009,17 +7037,17 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
       }
       if (response.status === 409 || response.status === 404) {
         const body = await response.json().catch(() => null);
-        // The refusal names its cause in body.error: "stale-options" (ask again with the new revision),
-        // "lease-lost" (claim again), "request-missing" (404: expired or removed), "decision-conflict"
-        // (already decided) or "decision-invalid". Only stale-options is told apart here for now; a 404
-        // without a code is not a refusal of the request, so it stays a "retry".
-        if (body?.error === "stale-options") return "retry";
-        return response.status === 409 || body?.error === "request-missing" ? "stale" : "retry";
+        return MeshPaneActions.sessionDecisionFailure(response.status, body?.error);
       }
       return "retry";
     } catch { return "retry"; }
   },
 });
+for (const [target, type] of [[document, "visibilitychange"], [window, "focus"]]) {
+  target.addEventListener(type, () => {
+    if (localMeshEffectsAllowed()) void sessionRequestGate.reconsider();
+  });
+}
 let accountSwitchPane = null;
 const accountSwitchPicker = MeshPaneActions.createAccountSwitchPicker($("#dlg-account-switch"), {
   source: () => {
