@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "source_commit": "5fb7b55fd1fcea6b5dee16ca93d5b8228ff1de64",
+  "source_commit": "7402590e74e2a9e4a3c9ed0c0051571e5fd698cc",
   "files": [
     {
       "path": "app/callback.html",
-      "sha256": "3db2a9ce2ec37d2db6ccd28644d4a18d769964e414168cb198bef281fd264ec0"
+      "sha256": "4ab7e94f2ca0ca6c40be39284498f437c4a7814c230fc5f577864ee9ef139a53"
     },
     {
       "path": "app/index.html",
-      "sha256": "ac2e9218cb12ed926a7fb1422a3b6bcc33a725ffbb748a1eaa516fb9f3d9ce83"
+      "sha256": "051212c1a0b9e33e032ec61487ef85a80e4f35962f3352c6a2c812d18fa1cd29"
     },
     {
       "path": "app/preview/README.txt",
@@ -16,7 +16,7 @@
     },
     {
       "path": "app/preview/index.html",
-      "sha256": "38998480988f9bd97f4bfd2d9b1cf9a6b9a4a6bafaa600ba47c0cd11dd2f84d7"
+      "sha256": "adf10d1c3de15224c72c0179ac6f12bccd5ec0ba53528cac21178e537f162f35"
     },
     {
       "path": "assets/favicon.svg",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "330c1269b2e5348e047275777d76812387c0e097dc511bb6ac8bf4bdabf212d7"
+      "sha256": "b4bf75c0ab97ccf58d9111457be973d0b3aa1a6baffbead62236d8c331bdae01"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "63e063b01a418a9ca23ef2b9c788e56e35a04982ea3bf791bcdece5c8ba7e0cf"
+      "sha256": "35f3e046b90de9c2890a6d431ba5b45249991784687e3b33bc85719455d358cc"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "ef686e0ed1e0b347c7d16a0f2c63e7405050db266c6953d8d67cba226e4d88a5"
+      "sha256": "6607bba893cb63edcb88243ff9f49050f0547236574b44921c6b4317f55ab574"
     },
     {
       "path": "static/i18n/languages.json",
