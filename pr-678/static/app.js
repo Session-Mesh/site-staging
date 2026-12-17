@@ -7101,8 +7101,25 @@ const forgeWatchRequestGate = ownerApproval({
   decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
 });
 let forgeWatchAutoApprove = false;
+const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
+const forgeWatchStartupMessage = $("#forge-watch-startup-message");
+const forgeWatchTokenLinks = forgeWatchStartupNotice.querySelectorAll("a");
+const forgeWatchStartupMessages = new Map([
+  ["credentials-missing", "forgeWatch.startupCredentialsMissing"],
+  ["credentials-directory", "forgeWatch.startupCredentialsDirectory"],
+  ["startup-failed", "forgeWatch.startupFailed"],
+]);
+function showForgeWatchStartupNotice(settings) {
+  const reason = settings?.enabled === false ? settings.startupNotice : null;
+  const key = forgeWatchStartupMessages.get(reason);
+  const message = key ? t(key) : "";
+  forgeWatchStartupNotice.hidden = !message;
+  if (forgeWatchStartupMessage.textContent !== message) forgeWatchStartupMessage.textContent = message;
+  for (const link of forgeWatchTokenLinks) link.hidden = reason !== "credentials-missing";
+}
 function considerForgeWatch(next) {
   forgeWatchAutoApprove = next.forgeWatch?.autoApprove === true;
+  showForgeWatchStartupNotice(next.forgeWatch);
   void forgeWatchRequestGate.consider(MeshPaneActions.listedForgeWatchRequests(next.forgeWatchRequests,
     next.mesh.filter((row) => row?.kind === "mesh")));
 }
@@ -12244,6 +12261,7 @@ function retirePageInput(preserveDraft = false) {
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   $("#transport-status").hidden = true;
+  showForgeWatchStartupNotice(null);
   clearRenameReceipts(); renameStates.clear();
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);
