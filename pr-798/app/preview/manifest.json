@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "fd3d7f63d616747479aacbf25e1f0f03b0996877",
+  "source_commit": "7f3348015cbc8ea515aa05d4bdae99dec4afc7d3",
   "files": [
     {
       "path": "app/callback.html",
@@ -104,7 +104,7 @@
     },
     {
       "path": "static/local-entry.js",
-      "sha256": "ebeda017e06c5b76e07f849f4cf18bc4c76ffede94206300414994a6556c8004"
+      "sha256": "21213f330a3ad7756c5488367fb02fc6f85b6323b9f4e3fdec3ddd45fd81d414"
     },
     {
       "path": "static/mesh-frame-history.js",
