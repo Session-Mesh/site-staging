@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "8a5e633a01b70f03da8f98339627a1a4582663bc",
+  "source_commit": "347c2424c073a1459f55b9f287f50b370dfc4c16",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "4a5b036b41b61c3a14513f57d067f70dedddf00eac7d8b09ff5b7f9e9fd1721f"
+      "sha256": "062e3ec6841815bd31317c1238ccf3332d8914eca441fedd8459acf861f1c12e"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "f6e1a16f8f6d2d2a5a7297fc6348f519325268c3c1768cbddbf10d4348c72bae"
+      "sha256": "7d9f66029481db135e0540c92ba99ceb2021e1983ee95b85c5562f916a1073c2"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "006224ff2652f684eddc4d6590f32d15a51cd6c41fbd8d5ec85eb5093a21f6db"
+      "sha256": "2b4d068b0995f9bdc44d22cec196cff90477a6886c496b3a611f8c5628456668"
     },
     {
       "path": "static/i18n/languages.json",
@@ -88,7 +88,7 @@
     },
     {
       "path": "static/i18n/server-messages.json",
-      "sha256": "c4b69b74de23d493624fd08bd792b766ac738c93c36b31fbd4e2f6ee3df5061e"
+      "sha256": "b0e4a1ae872cc273cdfed858987c01a1bb0901a94f86cd0219767c03b28b156b"
     },
     {
       "path": "static/icons/icon-192.png",
@@ -104,7 +104,7 @@
     },
     {
       "path": "static/local-entry.js",
-      "sha256": "5b29fcd5b12035d8714976c1f463dfc9d15c9665e3b691d01d2ac4ee0149d980"
+      "sha256": "21213f330a3ad7756c5488367fb02fc6f85b6323b9f4e3fdec3ddd45fd81d414"
     },
     {
       "path": "static/mesh-frame-history.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "ed7e386ea78122727e98a94e3834b77c8ca01781740ac750af9b04a80481a3aa"
+      "sha256": "5c15feb12d175237ce4bb61e5c0e035b46e18060cb174e9d706445981153caa9"
     },
     {
       "path": "static/preview-paths.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "2702ceabec844868fbc2f495efbea9bbac47220aa427e2f190137ad9dab30667"
+      "sha256": "74c210ad686c3ceff7b4c09028967aee8fc9391e0596dc11fd2f2923bbbb9392"
     },
     {
       "path": "static/terminal-links.js",
