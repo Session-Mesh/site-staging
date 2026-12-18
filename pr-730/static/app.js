@@ -31,7 +31,7 @@ function requireLocalMesh() {
 function requestLocal(...args) {
   requireLocalMesh();
   if (args[0] === "/api/logout" || args[0] === "/api/logout-all") {
-    meshPageFinal = true; dictation?.dispose();
+    meshPageFinal = true; closeForgeCredentials(); dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.cancel();
   }
   return meshContext.transport.request(...args);
@@ -886,6 +886,7 @@ function sessionInfoRows(body) {
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
       const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
+      if (MeshPaneActions.validForgeWatchAccount(row.account)) entry.account = row.account;
       // Forge watch rows only: the grant that "Stop watching" revokes, or that "Resume watching"
       // resumes on a stopped row (never both), and whether it was approved automatically. Other
       // connectors never set them.
@@ -3238,7 +3239,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
+    const entries = rows.map(({label, url, tooltip, account, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3246,16 +3247,29 @@ class Pane {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       item.append(link);
+      const descriptions = [];
       if (tooltip) {
         const description = document.createElement("span");
         description.id = `pane-link-description-${++sessionInfoDescriptionId}`;
         description.className = "sr-only";
         description.textContent = tooltip;
         link.title = tooltip;
-        link.setAttribute("aria-describedby", description.id);
+        descriptions.push(description.id);
         item.append(description);
       }
-      if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      if (account) {
+        const note = document.createElement("span");
+        note.id = `pane-link-description-${++sessionInfoDescriptionId}`;
+        note.className = "mute";
+        note.textContent = t("pane.forgeWatchAccount", {account});
+        item.append(" ", note);
+        descriptions.push(note.id);
+        link.dataset.account = account;
+      }
+      if (descriptions.length) link.setAttribute("aria-describedby", descriptions.join(" "));
+      if (focused && focused.href === url && focused.textContent === label
+          && focused.dataset.account === account) nextFocus = link;
+      const actionLabel = account ? t("pane.forgeWatchWithAccount", {label, account}) : label;
       if (automatic) {
         const note = document.createElement("span");
         note.className = "mute p-provenance-automatic";
@@ -3280,8 +3294,8 @@ class Pane {
         stop.className = "btn sm danger p-provenance-stop";
         stop.dataset.revoke = revoke;
         stop.textContent = t("pane.forgeWatchStop");
-        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label}));
-        stop.addEventListener("click", () => { void this.stopWatching(stop, item, label, revoke); });
+        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label: actionLabel}));
+        stop.addEventListener("click", () => { void this.stopWatching(stop, item, actionLabel, revoke); });
         item.append(" ", stop);
         if (focused?.dataset?.revoke === revoke) nextFocus = stop;
       }
@@ -3293,12 +3307,12 @@ class Pane {
         button.type = "button";
         button.className = "btn sm p-provenance-resume";
         button.textContent = t("pane.forgeWatchResume");
-        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
+        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label: actionLabel}));
         button.disabled = restartPending === true;
         if (resume) {
           button.dataset.resume = resume;
           button.addEventListener("click", () => {
-            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"), account);
           });
           if (focused?.dataset?.resume === resume) nextFocus = button;
         }
@@ -3319,16 +3333,17 @@ class Pane {
     await this.forgeWatchAction(button, item, grant, "revoke", t("pane.forgeWatchStopFailed"));
   }
 
-  // Post `{}` to a grant's revoke or resume route. Info reloads on success, and on 404 (stopped or
-  // resumed elsewhere, which the reload shows); an error line stays under the row otherwise.
-  async forgeWatchAction(button, item, grant, action, failure) {
+  // Post to the grant's route, echoing the account for a named resume. Info reloads on success
+  // or on 404 (stopped or resumed elsewhere); other errors stay under the row.
+  async forgeWatchAction(button, item, grant, action, failure, account) {
     if (button.disabled) return;
     button.disabled = true;
     item.querySelector(".p-provenance-error")?.remove();
     let ok = false;
     try {
       const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/${action}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(account === undefined ? {} : {account}),
       });
       ok = response.ok || response.status === 404;
     } catch { ok = false; }
@@ -7155,7 +7170,8 @@ document.addEventListener("click", event => {
 // The owner approval prompts: one dialog and one gate each, wired alike. `keys` names the
 // catalog keys of what became of a request (previousWithdrawn, previousAnsweredElsewhere,
 // withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
-function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision}) {
+function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision,
+  decisionBody = (answer) => ({decision: answer})}) {
   const prompt = createPrompt(dialog, {
     blocked: () => document.querySelector("dialog:modal") !== null,
     describe,
@@ -7171,11 +7187,11 @@ function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, 
     choose: prompt.choose,
     withdraw: prompt.withdraw,
     answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
-    decide: async (id, answer) => {
+    decide: async (id, answer, request) => {
       try {
         const response = await requestLocal(decision(id), {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision: answer }),
+          body: JSON.stringify(decisionBody(answer, request)),
         });
         return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
       } catch { return "retry"; }
@@ -7211,6 +7227,8 @@ const forgeWatchRequestGate = ownerApproval({
     forgeWatchRequestDescription.textContent = MeshPaneActions.describeForgeWatchRequest(request, t);
   },
   decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
+  decisionBody: (decision, {account}) =>
+    decision === "yes" && account !== undefined ? {decision, account} : {decision},
 });
 let forgeWatchAutoApprove = false;
 const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
@@ -7346,6 +7364,209 @@ function pollLocalClients(now = false) {
 setInterval(() => { if (localClientsPanel.isOpen) pollLocalClients(true); }, 1000);
 $("#btn-local-clients").addEventListener("click", () => localClientsPanel.open());
 
+const forgeCredentialsPath = "/api/forge-watch/credentials";
+const forgeCredentialsDialog = $("#dlg-forge-watch-credentials");
+const forgeCredentialsEntry = $("#btn-forge-watch-credentials");
+const forgeCredentialsBody = $("#forge-watch-credentials-body");
+const forgeCredentialsStatus = $("#forge-watch-credentials-status");
+const forgeGithubForm = $("#forge-watch-github-form");
+const forgeGithubToken = $("#forge-watch-github-token");
+const forgeCredentialResults = new Map();
+const forgeRejectedCredentialRevisions = new Map();
+const forgeCredentialsNeedingRecovery = new Map();
+let forgeCredentialsView = 0;
+const forgeRenewErrors = new Map([
+  ["invalid_fields", "forgeRenew.invalid"],
+  ["not_found", "forgeRenew.changed"],
+  ["credential_changed", "forgeRenew.changed"],
+  ["renewal_busy", "forgeRenew.busy"],
+  ["github_identity_unverified", "forgeRenew.githubIdentity"],
+  ["github_token_rejected", "forgeRenew.githubRejected"],
+  ["github_account_mismatch", "forgeRenew.githubMismatch"],
+  ["gitlab_shared_credential", "forgeRenew.gitlabShared"],
+  ["gitlab_rotation_rejected", "forgeRenew.gitlabRejected"],
+  ["gitlab_rotation_unknown", "forgeRenew.gitlabRecovery"],
+  ["gitlab_recovery_required", "forgeRenew.gitlabRecovery"],
+  ["gitlab_marker_cleanup_required", "forgeRenew.gitlabMarkerCleanup"],
+  ["credential_write_failed", "forgeRenew.writeFailed"],
+]);
+let forgeCredentialsRead = null, forgeRenewalPending = null, forgeGithubTarget = null;
+const forgeCredentialsAllowed = () => localMeshEffectsAllowed() && !meshPageFinal && meshContext.transport === localTransport;
+const forgeCredentialKey = ({host, account}) => JSON.stringify([host, account]);
+
+function clearForgeGithubForm() {
+  const target = forgeGithubTarget;
+  forgeGithubTarget = null;
+  forgeGithubToken.value = "";
+  forgeGithubForm.hidden = true;
+  forgeCredentialsDialog.append(forgeGithubForm);
+  target?.button.setAttribute("aria-expanded", "false");
+  return target;
+}
+function closeForgeCredentials() {
+  clearForgeGithubForm();
+  forgeCredentialsRead?.abort();
+  forgeCredentialsBody.replaceChildren();
+  if (forgeCredentialsDialog.open) forgeCredentialsDialog.close();
+}
+$("#forge-watch-credentials-close").addEventListener("click", closeForgeCredentials);
+forgeCredentialsDialog.addEventListener("cancel", closeForgeCredentials);
+forgeCredentialsDialog.addEventListener("close", () => { if (!forgeCredentialsDialog.open) closeForgeCredentials(); });
+$("#forge-watch-github-cancel").addEventListener("click", () => clearForgeGithubForm()?.button.focus());
+forgeGithubForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!forgeGithubTarget || !forgeCredentialsDialog.open || !forgeCredentialsAllowed() || forgeRenewalPending) return;
+  const token = forgeGithubToken.value.trim();
+  if (!token) { forgeGithubToken.value = ""; forgeGithubToken.focus(); return; }
+  const {credential} = clearForgeGithubForm();
+  void renewForgeCredential(credential, JSON.stringify({...credential, token}));
+});
+
+function renderForgeCredential(credential) {
+  const {host, account} = credential;
+  const github = host === "github.com";
+  const key = forgeCredentialKey(credential);
+  const title = document.createElement("h3");
+  const accountLabel = account === undefined ? t("forgeRenew.default") : t("forgeRenew.account", {account});
+  title.textContent = `${host} · ${accountLabel}`;
+  const row = document.createElement("section");
+  row.className = "forge-credential";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn";
+  button.dataset.forgeCredentialAction = key;
+  button.dataset.forgeCredentialRevision = credential.revision;
+  button.textContent = t(github ? "forgeRenew.githubReplace" : "forgeRenew.gitlabRotate");
+  button.setAttribute("aria-label", `${button.textContent} · ${title.textContent}`);
+  row.append(title);
+  if (github) {
+    button.setAttribute("aria-controls", forgeGithubForm.id);
+    button.setAttribute("aria-expanded", "false");
+  } else {
+    const warning = document.createElement("p");
+    warning.id = `forge-rotate-warning-${forgeCredentialsBody.childElementCount}`;
+    warning.className = "mute";
+    warning.textContent = t("forgeRenew.gitlabWarning");
+    button.setAttribute("aria-describedby", warning.id);
+    row.append(warning);
+  }
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.dataset.forgeCredentialStatus = key;
+  button.addEventListener("click", () => {
+    if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed() || button.disabled || forgeRenewalPending) return;
+    const previous = clearForgeGithubForm();
+    if (!github) { void renewForgeCredential(credential, JSON.stringify(credential)); return; }
+    if (previous?.button === button) return;
+    forgeGithubTarget = {credential, button};
+    row.append(forgeGithubForm);
+    button.setAttribute("aria-expanded", "true");
+    forgeGithubForm.hidden = false;
+    forgeGithubForm.querySelector("a").focus();
+  });
+  row.append(button, status);
+  forgeCredentialsBody.append(row);
+}
+function showForgeCredentialResults() {
+  for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
+    const key = button.dataset.forgeCredentialAction;
+    const rejection = forgeRejectedCredentialRevisions.get(key);
+    const rejected = rejection?.revision === button.dataset.forgeCredentialRevision;
+    const recovery = forgeCredentialsNeedingRecovery.get(key);
+    button.disabled = forgeRenewalPending !== null || recovery !== undefined || rejected;
+    const status = button.parentElement.querySelector("[data-forge-credential-status]");
+    const result = forgeRenewalPending === key ? "forgeRenew.saving"
+      : recovery ?? (rejected ? rejection.result : forgeCredentialResults.get(key));
+    const message = result ? t(result) : "";
+    if (status.textContent !== message) status.textContent = message;
+  }
+}
+async function loadForgeCredentials(renewed = false) {
+  const read = new AbortController();
+  forgeCredentialsRead?.abort();
+  forgeCredentialsRead = read;
+  const current = () => !read.signal.aborted && forgeCredentialsDialog.open && forgeCredentialsAllowed();
+  clearForgeGithubForm();
+  forgeCredentialsBody.replaceChildren();
+  forgeCredentialResults.clear();
+  forgeCredentialsStatus.textContent = t("forgeRenew.loading");
+  try {
+    const response = await requestLocal(forgeCredentialsPath, {
+      mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store", signal: read.signal,
+    });
+    const data = response.ok ? await response.json() : null;
+    if (!current()) return;
+    if (response.status !== 404 && !Array.isArray(data?.credentials)) throw new Error("forge-credentials");
+    const seen = new Set();
+    for (const item of data?.credentials || []) {
+      if (!item || (item.host !== "github.com" && item.host !== "gitlab.com")
+          || (item.account !== undefined && (typeof item.account !== "string" || item.account === ""))
+          || typeof item.revision !== "string" || item.revision === "") continue;
+      const credential = {host: item.host, ...(item.account !== undefined ? {account: item.account} : {}), revision: item.revision};
+      const key = forgeCredentialKey(credential);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const rejection = forgeRejectedCredentialRevisions.get(key);
+      if (rejection && rejection.revision !== credential.revision) forgeRejectedCredentialRevisions.delete(key);
+      renderForgeCredential(credential);
+    }
+    forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
+    showForgeCredentialResults();
+  } catch {
+    if (current()) {
+      const failure = t("forgeRenew.loadFailed");
+      forgeCredentialsStatus.textContent = renewed ? `${t("forgeRenew.saved")} ${failure}` : failure;
+    }
+  } finally {
+    if (forgeCredentialsRead === read) forgeCredentialsRead = null;
+  }
+}
+async function renewForgeCredential(credential, body) {
+  const view = forgeCredentialsView;
+  const key = forgeCredentialKey(credential);
+  forgeRenewalPending = key;
+  forgeCredentialsStatus.textContent = "";
+  showForgeCredentialResults();
+  const gitlab = credential.host === "gitlab.com";
+  const fallback = gitlab ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
+  let result = fallback;
+  try {
+    const request = requestLocal(`${forgeCredentialsPath}/renew`, {
+      method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
+      headers: {"Content-Type": "application/json"}, body,
+    });
+    body = null;
+    const response = await request;
+    const data = await response.json();
+    const error = data?.error;
+    if (response.ok && data?.ok === true) result = "forgeRenew.saved";
+    else if (error === "credential_durability_unknown") {
+      result = gitlab ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
+    } else if (typeof error === "string" && !error.startsWith(gitlab ? "github_" : "gitlab_")) {
+      result = forgeRenewErrors.get(error) ?? fallback;
+    }
+  } catch { /* The response might have been lost after the forge rotated the token. */ }
+  const rejected = result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
+  if (rejected) forgeRejectedCredentialRevisions.set(key, {revision: credential.revision, result});
+  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability"
+      || result === "forgeRenew.gitlabMarkerCleanup") {
+    forgeCredentialsNeedingRecovery.set(key, result);
+  }
+  forgeRenewalPending = null;
+  if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
+  if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);
+  else {
+    if (!rejected && view === forgeCredentialsView) forgeCredentialResults.set(key, result);
+    showForgeCredentialResults();
+  }
+}
+forgeCredentialsEntry.addEventListener("click", () => {
+  if (!forgeCredentialsAllowed() || !$("#dlg-config").open || forgeCredentialsDialog.open) return;
+  forgeCredentialsView++;
+  forgeCredentialsDialog.showModal();
+  void loadForgeCredentials();
+});
+
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
   t: (key, params) => {
@@ -7418,6 +7639,7 @@ $("#btn-config").addEventListener("click", async () => {
   clearTimeout(timer);
   if (attempt !== configOpenAttempt) return;
   if (!ready) flash($("#config-translation-unavailable").textContent, 8000);
+  forgeCredentialsEntry.hidden = !forgeCredentialsAllowed();
   configPanel.open();
 });
 
@@ -9979,15 +10201,15 @@ lineDirectChip.addEventListener("click", () => { endDirectLine("line.directLeft"
 // nothing is sent, the text stays in the field and a message says why. Null when nothing is to be sent.
 const LINE_HOLD_MS = 5000;
 async function heldLineTarget(pane, pending) {
-  const id = pane.id, view = pane.actionView;
+  const id = pane.id, view = pane.actionView, activation = pane.activeAt;
   const connection = pane.conn, name = connection?.name, created = connection?.created;
   const knownName = typeof name === "string" && !!name;
   const knownCreated = typeof created === "number" && Number.isFinite(created);
   const bound = () => !!pane.conn?.terminal?.isBound(pane.conn.name, pane.conn.created);
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
-    waiting: () => !inventoryLoaded || !!pane.provisional || !bound(),
-    same: () => active === pane && pane.id === id && pane.actionView === view
+    waiting: () => !inventoryObserved || !!pane.provisional || !bound(),
+    same: () => active === pane && pane.activeAt === activation && pane.id === id && pane.actionView === view
       && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),
     timers: window, limitMs: LINE_HOLD_MS, pauseMs: 250,
@@ -12374,6 +12596,7 @@ function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   $("#transport-status").hidden = true;
   showForgeWatchStartupNotice(null);
+  closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);
@@ -12412,6 +12635,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus: document.activeElement};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
+  closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   sessionInfoInventoryReady = false;
   disposeBackendAccountSettings();
