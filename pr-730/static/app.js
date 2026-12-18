@@ -8875,6 +8875,32 @@ function histItemHtml(d) {
   </button>`;
 }
 
+let lastHistoryMarkup = null;
+let historyPress = null;
+$("#hlist").addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || !event.target.closest(".hitem")) return;
+  clearTimeout(historyPress?.deadline);
+  // A release outside the viewport may never reach this window. Bound the delay
+  // without capturing the pointer, which would turn a drag off the row into a click.
+  const press = { id: event.pointerId, refresh: !!historyPress?.refresh, deadline: null };
+  historyPress = press;
+  press.deadline = setTimeout(() => flushHistoryPress(press), 5000);
+}, true);
+function flushHistoryPress(press) {
+  if (historyPress !== press) return;
+  clearTimeout(press.deadline);
+  historyPress = null;
+  if (press.refresh) renderHistList();
+}
+function finishHistoryPress(event) {
+  const press = historyPress;
+  if (!press || (event.type !== "blur" && press.id !== event.pointerId)) return;
+  // Let the browser dispatch click on the original row before applying a pending refresh.
+  setTimeout(() => flushHistoryPress(press), 0);
+}
+window.addEventListener("pointerup", finishHistoryPress, true);
+window.addEventListener("pointercancel", finishHistoryPress, true);
+window.addEventListener("blur", finishHistoryPress);
 function renderHistList() {
   if (tab !== "hist") {   // hidden: only the tab's count, not ~10k rows
     $("#n-hist").textContent = hist.gen === null ? "" : hist.list.filter((d) => d.source !== "exec").length;
@@ -8927,9 +8953,15 @@ function renderHistList() {
   const state = hist.error ? t("history.unavailable", { error: hist.error })
     : hist.gen === null || hist.indexing ? `${t("history.indexing")}${hist.list.length ? ` (${hist.list.length})` : ""}` : "";
   const note = hist.degraded ? t("history.degraded") : hist.skipped ? t("history.skipped", { n: hist.skipped }) : "";
-  $("#hlist").innerHTML = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
+  const markup = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
     (note ? `<div class="meta hist-note" style="margin:10px;opacity:.7">${esc(note)}</div>` : "") +
     (html || (state ? "" : `<div class="meta" style="margin:10px">${esc(t("history.empty"))}</div>`));
+  // Replacing an unchanged button between pointerdown and pointerup loses the click.
+  if (historyPress) historyPress.refresh = true;
+  else if (markup !== lastHistoryMarkup) {
+    $("#hlist").innerHTML = markup;
+    lastHistoryMarkup = markup;
+  }
   const shown = hist.list.filter((d) => d.source !== "exec").length;
   $("#n-hist").textContent = hist.gen === null ? "" : shown;
   if (tab === "hist") {
