@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "28f1761677508daf3eae4f5e768f64a6b76e131f",
+  "source_commit": "fb6dfcd71042f35723e8a15601cb7dc75fe24f91",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "c78e70638b67e5ad44e30399888d5962e602a3dac149c9f635272b8977b24073"
+      "sha256": "3d9e29b08539841af3d6811c7c574b625dca3bed0f86132ad3b20b9d739ccc7c"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "6448f6296d7e277f13997013a475d3648c69539aeeb752be1fbcba3799107aba"
+      "sha256": "2bfe45687468393f7c3b517a43aabd5baca47d0f0da23793e4ca0118244dad4c"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "135ae1497da5291c0e6f9df7de16237bc40e0e9be7d62b53406d3e7d9e177ea6"
+      "sha256": "8c4dc5b897fa7359f0b59182f2862dc863d7b4fa7488af6a9c523dd53130fb40"
     },
     {
       "path": "static/i18n/languages.json",
@@ -88,7 +88,7 @@
     },
     {
       "path": "static/i18n/server-messages.json",
-      "sha256": "b0e4a1ae872cc273cdfed858987c01a1bb0901a94f86cd0219767c03b28b156b"
+      "sha256": "3973ae1ac57a332034660fe91c23aa56d9721c223ce477abde3b324da0ce2184"
     },
     {
       "path": "static/icons/icon-192.png",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "46480d0ea67280d181b8521afc32f751e1aedef543e4d91b05dc2e258617c6c8"
+      "sha256": "969776de9296f6ca15719340359fa964faff42519b57c533b3dbfe51c4552473"
     },
     {
       "path": "static/preview-paths.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "5619cb0658694ff647d1f8cc04824601cfc9992dcdea9cbfb7e870f319a00b4f"
+      "sha256": "725aad73a1bbd46be2a0ed313a96f99e4698c952f2eba493c125850944b7276c"
     },
     {
       "path": "static/workspace-spec.js",
