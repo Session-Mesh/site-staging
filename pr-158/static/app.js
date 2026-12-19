@@ -101,8 +101,6 @@ let localClientsState = null;
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const touch = matchMedia("(hover: none)").matches;
-// The agents whose idle state the server can observe (server.IDLE_OBSERVABLE): only they are offered "when idle".
-const IDLE_OBSERVABLE_AGENTS = new Set(["claude", "codex", "opencode"]);
 const SWIPE_ROWS = 1.5;   // rows of finger travel per wheel notch (phones)
 const SWIPE_QUEUE = 96;   // enough for a fast phone drag; bounded to avoid a long runaway scroll
 const ALT_RETURN_NOTCHES = 96;   // bounded: alternate-screen TUI scroll positions are not exposed by xterm
@@ -140,6 +138,8 @@ const store = {
 };
 
 let data = { mesh: [], external: [], home: "" };
+const ClientPresentation = MeshPaneActions.clientPresentation;
+let clientCatalogue = null;
 // The session list's progressive loading (static/sessions-progress.ts). Until the server's first
 // answer, `data` holds the sessions this device knew at its last listing, marked provisional.
 const Progress = globalThis.MeshSessionsProgress;
@@ -303,52 +303,32 @@ const find = (id) => (isArtifactPane(id) ? artifactPanes.get(id) : isContextualD
 // ``known_agent`` is launch provenance, not proof that the process still
 // exists: the login shell deliberately remains after an agent exits. An agent
 // may also run in the background while the shell owns PTY input. Only a live,
-// foreground discovered Codex process may receive agent-specific input.
-const isCodexTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "codex" && session.agent?.foreground === true;
-
-const isPiTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "pi" && session.agent?.foreground === true;
-
-// OpenCode draws on the alternate screen with mouse reporting, like Pi's fullscreen mode, and a replay
-// cut at 2 MiB loses those modes the same way: it gets the same explicit recovery.
-const isOpenCodeTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "opencode" && session.agent?.foreground === true;
-// Antigravity (agy) may draw on the alternate screen with mouse reporting in its full-screen rendering
-// mode (its setting "altScreenMode"), and then needs the same recovery after a cut replay.
-const isAgyTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "agy" && session.agent?.foreground === true;
-// Copilot CLI too: alternate screen, mouse tracking (any), SGR encoding and bracketed paste.
-const isCopilotTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "copilot" && session.agent?.foreground === true;
-const hasFullscreenScrollRecovery = (session) => isPiTerminal(session) || isOpenCodeTerminal(session)
-  || isCopilotTerminal(session)
-  || isAgyTerminal(session);
-const FULLSCREEN_SCROLL_TEXT = {
-  pi: { menu: "menu.restorePiScroll", mobile: "mobile.piScroll", replaced: "terminal.piReplaced",
-    restored: "terminal.piScrollRestored" },
-  opencode: { menu: "menu.restoreOpenCodeScroll", mobile: "mobile.openCodeScroll",
-    replaced: "terminal.openCodeReplaced", restored: "terminal.openCodeScrollRestored" },
-  copilot: { menu: "menu.restoreCopilotScroll", mobile: "mobile.copilotScroll",
-    replaced: "terminal.copilotReplaced", restored: "terminal.copilotScrollRestored" },
-  agy: { menu: "menu.restoreAgyScroll", mobile: "mobile.agyScroll", replaced: "terminal.agyReplaced",
-    restored: "terminal.agyScrollRestored" },
+// foreground discovered client selects specialized recovery; newline keeps its existing type-only selection.
+const clientRecovery = (session) => ClientPresentation.recovery(clientCatalogue, session);
+const hasRawScrollRecovery = (session) => clientRecovery(session)?.operation === "raw-scrollback-on";
+const hasFullscreenScrollRecovery = (session) => clientRecovery(session)?.operation === "fullscreen-mouse";
+const fullscreenScrollText = (session) => {
+  const recovery = ClientPresentation.policy(clientCatalogue, session)?.recovery;
+  return recovery?.operation === "fullscreen-mouse" ? recovery.text : null;
 };
-const fullscreenScrollText = (session) => FULLSCREEN_SCROLL_TEXT[session?.agent?.type] || FULLSCREEN_SCROLL_TEXT.pi;
-
 function syncMobileRawScrollAction() {
   const button = $("#mobile-raw-scrollback");
   if (!button) return;
   const session = active?.id && find(active.id);
-  button.hidden = !isCodexTerminal(session);
+  button.hidden = !hasRawScrollRecovery(session);
+  const raw = clientRecovery(session);
+  if (raw?.operation === "raw-scrollback-on") {
+    button.setAttribute("data-i18n", raw.text.mobile);
+    button.textContent = t(raw.text.mobile);
+  }
+
   const pi = $("#mobile-pi-scroll");
   if (pi) {
     pi.hidden = !hasFullscreenScrollRecovery(session);
     // The key is also written as data-i18n: a language change re-applies the page's keys and would
     // otherwise put the Pi label back on an OpenCode or Antigravity terminal.
-    const key = fullscreenScrollText(session).mobile;
-    pi.setAttribute("data-i18n", key);
-    pi.textContent = t(key);
+    const key = fullscreenScrollText(session)?.mobile;
+    if (key) { pi.setAttribute("data-i18n", key); pi.textContent = t(key); }
   }
 }
 
@@ -436,7 +416,7 @@ function clearBoardModified(sessionId) {
   for (const pane of panes) pane.header();
 }
 // a past conversation: "h:<agent>:<id>" (strict: it also comes from URLs and saved layouts)
-const isHist = (id) => typeof id === "string" && /^h:(claude|codex|pi):[0-9A-Za-z][0-9A-Za-z-]{7,63}$/.test(id);
+const isHist = (id) => ClientPresentation.historyAddress(id) !== null;
 
 let flashTimer;
 function flash(msg, ms = 1600) {
@@ -1599,8 +1579,19 @@ class Pane {
     const key = `${c.name}\0${c.created}`;
     // A dropped uncertain frame may have reached the native input queue.
     // Do not send H(false) merely because the local copy was dropped.
-    this.inputAcks.delete(key);
-    this.inputLeases.delete(key);
+    const previous = this.inputAcks.get(key);
+    if (previous?.lease?.dirty) {
+      // Keep the uncertain lease addressable until a later listing proves its
+      // incarnation obsolete. The new attachment gets a distinct actor and lease.
+      const retained = `${key}\0${previous.id}`;
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+      this.inputAcks.set(retained, previous);
+      this.inputLeases.set(retained, previous.lease);
+    } else {
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+    }
     this.attach(c.name);
     return true;
   }
@@ -1987,7 +1978,7 @@ class Pane {
     const text = fullscreenScrollText(session);
     if (!Number.isFinite(created) || created <= 0 || !hasFullscreenScrollRecovery(session) || !c || c.closed
         || session.created !== created || c.created !== created) {
-      flash(t(text.replaced));
+      flash(t(text?.replaced || "paneActions.identity.state.unavailable"));
       return;
     }
     c.piFullscreenScroll = true;
@@ -2000,9 +1991,9 @@ class Pane {
   // It is a user-triggered recovery action, never input emitted during attach
   // or while handling a touch gesture.
   enableCodexRawScrollback() {
-    if (!isCodexTerminal(this.id && find(this.id))) return;
+    if (!hasRawScrollRecovery(this.id && find(this.id))) return;
     this.send("/raw on\r", true);
-    flash(t("terminal.codexRawRequested"));
+    flash(t(clientRecovery(this.id && find(this.id)).text.restored));
   }
   // Once per socket open: the host replays only the last 2 MiB, so a long conversation can
   // leave blank or partial rows; a real size change makes the program repaint its screen.
@@ -2173,11 +2164,13 @@ class Pane {
     const c = this.conn;
     if (!c || c.closed || this.id !== c.name || active !== this) return false;
     c.focusRequested = true;
+    c.focusRevision = meshCacheFocusRevision;
     return this.applySelectedTerminalFocus(c);
   }
   applySelectedTerminalFocus(c) {
     if (!c?.focusRequested) return false;
-    if (c.closed || this.conn !== c || this.id !== c.name || active !== this) {
+    if (c.closed || this.conn !== c || this.id !== c.name || active !== this
+        || c.focusRevision !== meshCacheFocusRevision) {
       c.focusRequested = false;
       return false;
     }
@@ -2288,7 +2281,7 @@ class Pane {
 
   // Newline without submitting. Each TUI reads a different sequence:
   // claude takes Meta+Enter (ESC CR), codex takes Ctrl+J (LF).
-  newlineSeq() { return find(this.id)?.agent?.type === "codex" ? "\n" : "\x1b\r"; }
+  newlineSeq() { return ClientPresentation.newline(clientCatalogue, find(this.id)); }
 
   async copySelection() {
     const sel = this.term.getSelection() || this.mobileSelection;
@@ -3067,7 +3060,7 @@ class Pane {
     const box = $(".detail", this.el);
     box.hidden = false;
     if (this.hist?.key !== id) {
-      const request = this.hist = { key: id, d: hist.by.get(id) || null };
+      const request = this.hist = { key: id, summary: hist.by.get(id) || null, d: null };
       box.innerHTML = `<div class="card hist"><p class="mute">${esc(t("hist.loading"))}</p></div>`;
       this.header();
       saveLayout();
@@ -3149,7 +3142,7 @@ class Pane {
     const isDemo = s?.kind === "demo";
     const isContext = s?.kind === "contextual-diff";
     const isArtifacts = s?.kind === "session-artifacts";
-    const h = !s && this.hist?.d;
+    const h = !s && (this.hist?.d || this.hist?.summary);
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
     this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
     const title = isArtifacts ? t("pane.title.artifacts", { session: s.sessionLabel })
@@ -3237,7 +3230,7 @@ class Pane {
     if (!badge.hasAttribute("aria-expanded")) badge.setAttribute("aria-expanded", "false");
     if (waitingForOpenCode) badge.title = switchLabel;
     // Only a session launched as a messaging agent has a mailbox; a plain shell does not.
-    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
+    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(clientCatalogue, s);
     $('[data-act="compose"]', this.el).disabled = !localMeshEffectsAllowed();
     this.renderMailboxBadge(mesh && s ? s : null);
     this.renderQuestionsButton(mesh && s && localMeshEffectsAllowed() ? s : null);
@@ -3661,7 +3654,7 @@ class Pane {
       initializing: true, cacheRestore: opts.cacheRestore === true,
       waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
-      focusRequested: opts.focusTerminal === true, draining: true };
+      focusRequested: opts.focusTerminal === true, focusRevision: meshCacheFocusRevision, draining: true };
     this.conn = c;
     // The old draft belongs to the previous connection; re-evaluate it only
     // after the new incarnation is known, including a legacy/no-ACK terminal.
@@ -4010,9 +4003,9 @@ class Pane {
           : s.pending ? `<button class="btn primary" disabled>${esc(t("detail.pendingButton"))}</button>
                          <button class="btn ghost" data-adopt="cancel">${esc(t("common.cancel"))}</button>
                          <div class="hint">${esc(t("detail.pendingHint"))}</div>`
-          : `${IDLE_OBSERVABLE_AGENTS.has(a.type) ? `<button class="btn primary" data-adopt="when-idle">${esc(t("detail.whenIdle"))}</button>` : ""}
+          : `${ClientPresentation.idleObservable(clientCatalogue, a.type) ? `<button class="btn primary" data-adopt="when-idle">${esc(t("detail.whenIdle"))}</button>` : ""}
              <button class="btn" data-adopt="resume">${esc(t("detail.resumeNow"))}</button>
-             <div class="hint">${!IDLE_OBSERVABLE_AGENTS.has(a.type) ? esc(t(a.type === "pi" ? "detail.piHint" : "detail.noIdleHint")) : `<b>${esc(t("detail.whenIdleHintLead"))}</b> ${esc(t("detail.whenIdleHintRest"))}`}
+             <div class="hint">${!ClientPresentation.idleObservable(clientCatalogue, a.type) ? esc(t("detail.noIdleHint")) : `<b>${esc(t("detail.whenIdleHintLead"))}</b> ${esc(t("detail.whenIdleHintRest"))}`}
              <br><b>${esc(t("detail.nowHintLead"))}</b> ${esc(t("detail.nowHintRest"))}</div>`}
       </div>
     </div>`;
@@ -5098,9 +5091,10 @@ function paneMenuActions(pane) {
   const session = pane.id && find(pane.id);
   return MeshPaneActions.availableActions({
     kind: pane.actionKind, multiple: panes.length > 1,
-    rawCodex: isCodexTerminal(session), fileWeb: session?.kind === "web" && session.type === "file",
+    rawCodex: hasRawScrollRecovery(session), fileWeb: session?.kind === "web" && session.type === "file",
     watching: !!session?.watch,
-  });
+  }).map(action => action.id === "raw"
+    ? { ...action, label: t(clientRecovery(session).text.menu) } : action);
 }
 
 function observePaneActions(pane) {
@@ -5405,10 +5399,9 @@ $("#keys").addEventListener("click", (e) => {
 // the live session's or the History entry's in the page's memory, else the id; the pin is guessed when the
 // live session running it has a guessed id, or when it was pinned as guessed in this page. A pin stored with
 // more is read and rewritten as {agent, id}; locally, a pin stored without a label is shown with its id.
-const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
-const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
-  return Boolean(p) && typeof p.id === "string" && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id)
+  return Boolean(p) && typeof p.agent === "string" && typeof p.id === "string"
+    && ClientPresentation.historyAddress(`h:${p.agent}:${p.id}`) !== null
     && (!persistsInBrowser() || (p.label === undefined || typeof p.label === "string" && p.label.length <= 256)
       && (p.guessed === undefined || p.guessed === true))
     && (p.scope === undefined || p.scope === "shared" || p.scope === "device");
@@ -5418,7 +5411,8 @@ const pinsGuessed = new Set();
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
   const a = s?.agent, id = a?.session_id;
-  return typeof id === "string" && PIN_HISTORY_AGENTS.includes(a.type) && PIN_ID.test(id)
+  return typeof id === "string" && ClientPresentation.historySupported(clientCatalogue, a.type)
+    && ClientPresentation.historyAddress(`h:${a.type}:${id}`) !== null
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
@@ -5744,7 +5738,7 @@ function setPinScope(agent, id, scope) {
 function addPin(agent, id, label, guessed = false, scope = "shared") {
   if (localActionUnavailable()) return;
   const pin = {agent, id, label: String(label || id).slice(0, 256), ...(guessed ? {guessed: true} : {})};
-  if (!validPin(pin)) return;
+  if (!validPin(pin) || !ClientPresentation.historySupported(clientCatalogue, agent)) return;
   return queuePinAction(async () => {
     if (findPin(agent, id)) return;
     if (scope === "device" || !persistsInBrowser()) {
@@ -5838,7 +5832,7 @@ function pinnedHtml(query) {
 const shortAccountLabel = (value) => [...String(value)].slice(0, 24).join("");
 const accountLabel = (s) => (typeof s?.account === "string" && s.account ? [...String(s.account_label || s.account)].slice(0, 24).join("")
   : (s?.account == null || s.account === "") && s?.kind === "mesh"
-    && ["claude", "codex"].includes(s.agent?.type || s.known_agent) ? t("list.accountDefault") : "");
+    && ClientPresentation.defaultAccount(clientCatalogue, s) ? t("list.accountDefault") : "");
 const accountTitle = (s, shown) => s?.account ? t("list.accountTitle", { label: shown }) : t("list.accountDefaultTitle");
 // Keep the colors of active aliases; returning aliases reuse their saved color
 // when it is free. The registry is browser-local and scoped to this Mesh.
@@ -5960,8 +5954,7 @@ function itemHtml(s, opts = {}) {
   const row = `<button class="item ${here ? "sel" : shown ? "shown" : ""}${s.folder ? " in-folder" : ""}${mine ? ` ${st}` : ""}${rowSt === "ready" ? "" : ` row-${rowSt}`}" data-id="${esc(s.id)}"${opts.todo ? "" : drag}>
     <div class="top"><span class="dot ${rowSt === "ready" ? st : "pending"}" aria-hidden="true"></span><span class="name">${esc(label(s))}</span>${accountBadgeHtml(s)}${changed ? `<span class="board-badge" aria-label="${esc(t("list.boardModified"))}" title="${esc(t("list.boardModified"))}"></span>` : ""}${readers ? `<span class="tag local-readers" role="img" aria-label="${esc(readersLabel)}" title="${esc(readersLabel)}">\u{1F441} ${readers}</span>` : ""}${s.pending ? `<span class="tag" title="${esc(t("list.pendingRestart"))}">⏳</span>` : ""}${s.wake_unconfirmed === true ? `<span class="tag wake-unconfirmed" role="img" aria-label="${esc(t("list.wakeUnconfirmed"))}" title="${esc(t("list.wakeUnconfirmed"))}">✉?</span>` : ""}${questionBadgeHtml(s)}${tag}<span class="ago">${esc(ago(lastSeen(s)))}</span></div>
     <div class="meta">${rowBadge}${stText}${esc(where)} ${voiceBadge}</div>
-    ${s.notice === "opencode-unsupported" ? `<div class="last">${esc(t("list.opencodeUnsupportedNotice"))}</div>` : ""}
-    ${s.notice === "opencode-unreadable" ? `<div class="last">${esc(t("list.opencodeUnreadableNotice"))}</div>` : ""}
+    ${typeof s.notice === "string" && s.notice ? `<div class="last">${esc(t(ClientPresentation.noticeMessage(clientCatalogue, s.notice) || "list.clientNoticeUnavailable"))}</div>` : ""}
     ${preview ? `<div class="last">${esc(preview)}</div>` : ""}
   </button>`;
   if (!Progress.RETRYABLE.has(rowSt)) return row;
@@ -6566,8 +6559,10 @@ function openSession(id, opts = {}) {
       there.cachedTerminalMoveBlockedId = null;
       there.attach(id, {focusTerminal: focus});
     }
-    if (isHist(id) && there.hist?.key !== id) there.showHist(id);
-    else if (focus) there.focusSelectedTerminal();
+    if (isHist(id)) {
+      if (there.hist?.key !== id) there.showHist(id);
+      else there.renderHist();   // cached details, current declared display offers; no new request
+    } else if (focus) there.focusSelectedTerminal();
     return;
   }
   // A restored workspace can have a pane but no selected pane yet. Sidebar
@@ -6769,26 +6764,26 @@ async function restartFromMenu(session, selection) {
   }
   if (!confirm(t("restart.confirm", { name }))) return;
   restartingSessions.add(selection.id);
-  flash(t("restart.pending", { name }));
+  flash(t("restart.pending", { name }), 30000);
   try {
     const response = await requestLocal("/api/session-actions/operator/restart", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(selection),
     });
     if (response.status >= 500) {
-      flash(t("restart.unknown", { name }));
+      flashLong(t("restart.unknown", { name }));
       return;
     }
     if (!response.ok) {
-      flash(t("restart.failed", { name, reason: serverText(await response.text()) }));
+      flashLong(t("restart.failed", { name, reason: serverText(await response.text()) }));
       return;
     }
     const outcome = await response.json();
     if (outcome.state === "completed") flash(t("restart.done", { name }));
     else if (outcome.state === "failed" && typeof outcome.result?.error === "string")
-      flash(t("restart.failed", { name, reason: serverText(outcome.result.error) }));
-    else flash(t("restart.unknown", { name }));
+      flashLong(t("restart.failed", { name, reason: serverText(outcome.result.error) }));
+    else flashLong(t("restart.unknown", { name }));
   } catch {
-    flash(t("restart.unknown", { name }));
+    flashLong(t("restart.unknown", { name }));
   } finally {
     restartingSessions.delete(selection.id);
     void refresh();
@@ -7147,7 +7142,22 @@ const sessionRequestDialog = $("#dlg-session-request");
 const sessionRequestDescription = $("#session-request-description");
 const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], sessionRequestDialog, {
   blocked: () => document.querySelector("dialog:modal") !== null,
-  describe: (ask) => { sessionRequestDescription.textContent = ask.description; },
+  describe: (ask) => {
+    sessionRequestDescription.textContent = ask.description;
+    const list = $("#session-request-fields");
+    list.replaceChildren();
+    list.hidden = !ask.fields;
+    for (const [label, raw] of ask.fields || []) {
+      const term = document.createElement("dt");
+      term.textContent = t(label);
+      const item = document.createElement("dd");
+      const value = document.createElement("pre");
+      value.dir = "auto";
+      value.textContent = MeshPaneActions.sessionFieldText(raw);
+      item.append(value);
+      list.append(term, item);
+    }
+  },
 });
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
   // Only a page the owner can see claims a request; the others leave it pending for that page.
@@ -7179,18 +7189,34 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle) => {
     try {
-      const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
+      const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
+          ...(reviewedDetails ? { reviewed_details: true } : {}),
+          ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
+      let response = await decide();
+      let polls = 0;
+      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+        await response.json().catch(() => null);
+        // The decision was accepted. Stop observing it without offering another launch.
+        if (polls >= 20) {
+          flash(t("paneActions.sessionRequest.launchPending"), 8000);
+          return "settled";
+        }
+        polls++;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await decide();
+      }
       if (response.ok) {
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
+        if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
@@ -7864,7 +7890,6 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
   10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
-whenTranslated(() => remoteRunnerDiscovery.retranslate());
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
   const key = event.detail?.key;
@@ -7873,10 +7898,12 @@ window.addEventListener('mesh-public-auth-status', event => {
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(key);
 });
-whenTranslated(() => {
+// Hosted Account can finish sign-in before the catalog and before any terminal transport opens.
+void MeshI18n.ready.then(() => {
+  remoteRunnerDiscovery.retranslate();
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(publicAccountAuthStatusKey);
-});
+}, () => {});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
   if (!document.body.classList.contains('public-account-auth-enabled'))
@@ -7888,7 +7915,9 @@ window.addEventListener('mesh-login-ready', event => {
   }
   remoteDiscoveryRead = event.detail.readDiscovery;
   remoteRunnerDiscovery.signedIn(typeof event.detail.selectRegistration === 'function'
-    ? event.detail.selectRegistration : undefined);
+    ? event.detail.selectRegistration : undefined,
+    typeof event.detail.attachment?.read === 'function' && typeof event.detail.attachment.requestId === 'string'
+      ? event.detail.attachment : undefined, event.detail.attachmentAttempt);
   showRemoteAccountSession(true);
 });
 window.addEventListener('mesh-login-ended', () => {
@@ -8136,6 +8165,7 @@ function markProvisional(p, unlisted) {
 
 function applyInventorySnapshot(issue, { next, identities }) {
   let observedInventory = false;
+  let catalogueChanged = false;
   try {
     if (identities !== null) {
       if (!paneTargets.applyInventory(issue, identities)) return;
@@ -8144,6 +8174,9 @@ function applyInventorySnapshot(issue, { next, identities }) {
     lastListing = next;
     inventoryLoaded = true;
     hostSilence.update(next, data.mesh, observedInventory);   // `data` is still the previous listing here
+    const nextCatalogue = ClientPresentation.parse(next.client_capabilities);
+    catalogueChanged = !ClientPresentation.sameCatalogue(clientCatalogue, nextCatalogue);
+    clientCatalogue = nextCatalogue;
     data = next;
     // Cached complete listings can predate the receipt, even when requested later.
     // Retain it until observed, or 30 seconds bound a competing edit. A different
@@ -8177,7 +8210,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
   markSeen();   // before the panes and the list are drawn
   invalidateReplacedDemoPanes();
   consumeOpens();
-  syncPanesWithListing(observedInventory);
+  syncPanesWithListing(observedInventory, catalogueChanged);
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
@@ -8205,7 +8238,7 @@ function consumeOpens() {
 }
 
 // The panes after a listing: an adopted session followed, an ended terminal attached again, headers redrawn.
-function syncPanesWithListing(observedInventory) {
+function syncPanesWithListing(observedInventory, catalogueChanged) {
   const reconciliation = observedInventory ? data.session_listing_reconciliation : null;
   const identities = (values) => new Set((values ?? []).map(({name, created}) => JSON.stringify([name, created])));
   const revoked = identities(reconciliation?.revoked);
@@ -8231,7 +8264,7 @@ function syncPanesWithListing(observedInventory) {
     }
     if (isHist(p.id)) {
       p.header();
-      if (p.hist?.d && (liveOf(p.hist.d.id, p.hist.d.agent)?.id || null) !== p.hist.live) p.renderHist();
+      if (p.hist?.d && (catalogueChanged || (liveOf(p.hist.d.id, p.hist.d.agent)?.id || null) !== p.hist.live)) p.renderHist();
       continue;
     }
     const s = find(p.id);
@@ -8767,12 +8800,20 @@ $("#main").addEventListener("click", (e) => {
 
 let tab = store.get("tab", "live");
 const hist = { gen: null, list: [], by: new Map(), names: [], namesGen: null, indexing: false, error: null, skipped: 0, degraded: false };
-const HIST_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
-const histFilterDefaults = () => ({ ...Object.fromEntries(HIST_AGENTS.map((a) => [a, true])), exec: false, live: false });
-// the resume command shown on a card, per agent (the argv Mesh itself launches: resumeargs.py)
-const HIST_RESUME_CMD = { claude: "claude --resume ", codex: "codex resume ", pi: "pi --session ", opencode: "opencode --session ",
-  gemini: "gemini --resume ", agy: "agy --conversation ", copilot: "copilot --resume=", vibe: "vibe --resume " };
-const hf = Object.assign(histFilterDefaults(), store.get("hfilter", {}));
+const histFilterDefaults = () => ({exec: false, live: false});
+const hf = Object.assign(Object.create(null), histFilterDefaults(), store.get("hfilter", {}));
+// Namespaced choices keep a client's name separate from the exec/live options.
+// Read old per-client choices without deleting them when metadata is unavailable.
+function histAgentEnabled(name) {
+  return ClientPresentation.historyFilterEnabled(hf, name);
+}
+function historyAgents() {
+  const names = new Set((clientCatalogue?.values() || [])
+    .filter(client => client.history?.support === "supported").map(client => client.name));
+  for (const item of [...hist.list, ...hist.names, ...pinnedSessions()])
+    if (typeof item.agent === "string" && ClientPresentation.historyAddress(`h:${item.agent}:12345678`)) names.add(item.agent);
+  return [...names];
+}
 const unfoldedLeaves = new Set();
 const LEAF_MAX = 5;
 const hkey = (d) => `h:${d.agent}:${d.id}`;
@@ -8907,7 +8948,7 @@ function histMatch(q) {
   q = q.trim();
   const ql = q.toLowerCase(), ft = ftCache.get(q)?.ids;
   return (d) => {
-    if (!hf[d.agent]) return false;
+    if (!histAgentEnabled(d.agent)) return false;
     if (d.source === "exec" && !hf.exec) return false;
     if (hf.live && !liveOf(d.id, d.agent)) return false;
     if (!ql) return true;
@@ -8919,13 +8960,13 @@ function histMatch(q) {
 
 function chipsHtml() {
   const n = hist.list.filter((d) => d.source === "exec").length;
-  return [...HIST_AGENTS.map((a) => [a, a]), ["exec", `codex exec${n ? ` (${n})` : ""}`], ["live", t("history.chips.liveOnly")]]
-    .map(([k, text]) => `<button class="chip ${hf[k] ? "on" : ""}" data-hf="${k}"${k === "exec" ? ` title="${esc(t("history.chips.execTitle"))}"` : ""}>${esc(text)}</button>`).join("");
+  return [...historyAgents().map((a) => [`agent:${a}`, a]), ["exec", `codex exec${n ? ` (${n})` : ""}`], ["live", t("history.chips.liveOnly")]]
+    .map(([k, text]) => `<button class="chip ${(k.startsWith("agent:") ? histAgentEnabled(k.slice(6)) : hf[k]) ? "on" : ""}" data-hf="${esc(k)}"${k === "exec" ? ` title="${esc(t("history.chips.execTitle"))}"` : ""}>${esc(text)}</button>`).join("");
 }
 function onChip(e) {
   const k = e.target.closest("[data-hf]")?.dataset.hf;
   if (!k) return;
-  hf[k] = !hf[k];
+  hf[k] = !(k.startsWith("agent:") ? histAgentEnabled(k.slice(6)) : hf[k]);
   store.set("hfilter", hf);
   renderLists(true);
 }
@@ -8957,6 +8998,32 @@ function histItemHtml(d) {
   </button>`;
 }
 
+let lastHistoryMarkup = null;
+let historyPress = null;
+$("#hlist").addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || !event.target.closest(".hitem")) return;
+  clearTimeout(historyPress?.deadline);
+  // A release outside the viewport may never reach this window. Bound the delay
+  // without capturing the pointer, which would turn a drag off the row into a click.
+  const press = { id: event.pointerId, refresh: !!historyPress?.refresh, deadline: null };
+  historyPress = press;
+  press.deadline = setTimeout(() => flushHistoryPress(press), 5000);
+}, true);
+function flushHistoryPress(press) {
+  if (historyPress !== press) return;
+  clearTimeout(press.deadline);
+  historyPress = null;
+  if (press.refresh) renderHistList();
+}
+function finishHistoryPress(event) {
+  const press = historyPress;
+  if (!press || (event.type !== "blur" && press.id !== event.pointerId)) return;
+  // Let the browser dispatch click on the original row before applying a pending refresh.
+  setTimeout(() => flushHistoryPress(press), 0);
+}
+window.addEventListener("pointerup", finishHistoryPress, true);
+window.addEventListener("pointercancel", finishHistoryPress, true);
+window.addEventListener("blur", finishHistoryPress);
 function renderHistList() {
   if (tab !== "hist") {   // hidden: only the tab's count, not ~10k rows
     $("#n-hist").textContent = hist.gen === null ? "" : hist.list.filter((d) => d.source !== "exec").length;
@@ -8975,7 +9042,7 @@ function renderHistList() {
   const recent = MeshHistoryState.recent(hist.names,
     new Set([...data.mesh, ...data.external].flatMap(s => s.agent?.session_id
       ? [`${s.agent.type}:${s.agent.session_id}`] : [])))
-    .filter(n => (!n.agent || hf[n.agent]) && !hf.live
+    .filter(n => (!n.agent || histAgentEnabled(n.agent)) && !hf.live
       && (!q || MeshHistoryState.matchesName(q, n) || n.sid?.includes(q)));
   let html = recent.length ? `<div class="group"><span>${esc(t("history.recentlyClosed"))}</span><span class="count">${recent.length}</span></div>` : "";
   for (const n of recent) {
@@ -9009,9 +9076,15 @@ function renderHistList() {
   const state = hist.error ? t("history.unavailable", { error: hist.error })
     : hist.gen === null || hist.indexing ? `${t("history.indexing")}${hist.list.length ? ` (${hist.list.length})` : ""}` : "";
   const note = hist.degraded ? t("history.degraded") : hist.skipped ? t("history.skipped", { n: hist.skipped }) : "";
-  $("#hlist").innerHTML = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
+  const markup = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
     (note ? `<div class="meta hist-note" style="margin:10px;opacity:.7">${esc(note)}</div>` : "") +
     (html || (state ? "" : `<div class="meta" style="margin:10px">${esc(t("history.empty"))}</div>`));
+  // Replacing an unchanged button between pointerdown and pointerup loses the click.
+  if (historyPress) historyPress.refresh = true;
+  else if (markup !== lastHistoryMarkup) {
+    $("#hlist").innerHTML = markup;
+    lastHistoryMarkup = markup;
+  }
   const shown = hist.list.filter((d) => d.source !== "exec").length;
   $("#n-hist").textContent = hist.gen === null ? "" : shown;
   if (tab === "hist") {
@@ -9051,7 +9124,9 @@ const resumingHistory = new Set();
 function histCardHtml(d, live) {
   const resumeDisabled = resumingHistory.has(hkey(d)) ? " disabled" : "";
   const pin = findPin(d.agent, d.id);
-  const cmd = `cd ${shq(d.cwd || "~")} && ${HIST_RESUME_CMD[d.agent]}${shq(d.id)}`;
+  const argv = ClientPresentation.manualResume(clientCatalogue, d.agent, d.id);
+  const cmd = argv ? `cd ${shq(d.cwd || "~")} && ${argv.map(shq).join(" ")}` : null;
+  const canPin = ClientPresentation.historySupported(clientCatalogue, d.agent);
   const cache = d.tin + d.tcr + d.tcw ? Math.round((100 * d.tcr) / (d.tin + d.tcr + d.tcw)) : null;
   const room = workspaceGroups.length < MAX_PANES && !narrow();
   // The source reports whether this conversation can be resumed or deleted; output-only views cannot do either.
@@ -9090,14 +9165,14 @@ function histCardHtml(d, live) {
     ${d.summary ? `<details><summary>${esc(t("history.card.compactionSummary"))}</summary><pre>${esc(d.summary)}</pre></details>` : ""}
     <div class="actions">
       ${pin ? `<button class="btn" data-hact="unpin" data-unpin-scope="${pin.scope}">${esc(t("pin.unpin"))}</button>`
-        : `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
-           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>`}
+        : canPin ? `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
+           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>` : ""}
       ${live ? `<button class="btn primary" data-hact="goto" data-to="${esc(live.id)}">${esc(live.kind === "mesh" ? t("history.card.openTerminal") : t("history.card.showTerminal", { host: live.host }))}</button>`
         : canResume ? `<button class="btn primary" data-hact="resume"${resumeDisabled}>${esc(t("history.card.resumeHere"))}</button>
            ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col"${resumeDisabled}>${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
       ${!live && canResume && Array.isArray(d.accounts) && d.accounts.length ? `<label class="hist-account">${esc(t("history.card.account"))}
         <select data-hist-account>${d.in_default_account === false ? "" : `<option value="">${esc(t("history.card.accountDefault"))}</option>`}${d.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join("")}</select></label>` : ""}
-      <div class="cmd"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>
+      <div class="cmd">${cmd ? `<code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>` : ""}
         ${live || !canDelete ? "" : `<button class="btn ghost danger" data-hact="delete">${esc(t("history.card.delete"))}</button>`}</div>
     </div>
   </div>`;
@@ -10300,7 +10375,8 @@ async function heldLineTarget(pane, pending) {
   const bound = () => !!pane.conn?.terminal?.isBound(pane.conn.name, pane.conn.created);
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
-    waiting: () => !inventoryObserved || !!pane.provisional || !bound(),
+    waiting: () => !inventoryLoaded || !inventoryObserved || Progress.pending(lastListing) || Progress.hostSilent(lastListing)
+      || !!pane.provisional || !bound(),
     same: () => active === pane && pane.activeAt === activation && pane.id === id && pane.actionView === view
       && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),
@@ -11600,6 +11676,7 @@ let newDialogGeneration = 0;
 const currentNewDialog = (generation) => generation === newDialogGeneration && dlg.open && localMeshEffectsAllowed();
 let newAccountsReady = false, newAccountsFailed = false;
 let newManagedAccountSelection;
+let newAccountCatalogue = null;
 
 const accountRetry = document.createElement("button");
 accountRetry.type = "button"; accountRetry.className = "btn ghost sm"; accountRetry.hidden = true;
@@ -11635,6 +11712,8 @@ async function openNew() {
   const rememberedAccount = newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
   const pendingManaged = rememberedAccount.startsWith("managed:");
   newAccounts = [];
+  // Only immutable declaration policy seeds this dialog; aliases and offers come from its config request.
+  newAccountCatalogue = clientCatalogue;
   managedOffers = new Map();
   form.account.replaceChildren(new Option(t("new.accountDefault"), ""));
   if (pendingManaged) {
@@ -11681,6 +11760,7 @@ async function openNew() {
       const config = await readJson("/api/config", { cache: "no-store", signal: AbortSignal.timeout(10000) });
       if (!current() || request !== requestGeneration) return;
       if (!Array.isArray(config?.accounts) || ("accounts_available" in config && config.accounts_available !== true)) throw new Error();
+      newAccountCatalogue = ClientPresentation.parse(config.client_capabilities);
       rememberLaunchOptions(config.launch);
       fillAccounts(config.accounts, config.managed_profile_offers,
         keepCurrentSelection ? form.account.value : rememberedAccount);
@@ -11763,7 +11843,6 @@ async function saveAgentOptions(preset, options, token, generation, revision) {
 // sorted by label (the file's order among equal labels); the last alias chosen on this device is chosen
 // again. An alias remembered here but no longer declared stays chosen, greyed, so that the session is refused
 // instead of starting under the default account. The page sends an alias id, never a folder.
-const ACCOUNT_PRESETS = { claude: "claude", codex: "codex", "codex-yolo": "codex", opencode: "opencode", pi: "pi" };
 let newAccounts = [];
 let managedOffers = new Map();
 function fillAccounts(accounts, managed = [], last = form.account.value) {
@@ -11773,10 +11852,7 @@ function fillAccounts(accounts, managed = [], last = form.account.value) {
   const select = form.account;
   managedOffers = new Map();
   for (const p of Array.isArray(managed) ? managed : []) {
-    if (p?.backend !== "codex" || p.managed !== true || p.enabled !== true ||
-        typeof p.id !== "string" || !/^p-[a-f0-9]{16}$/.test(p.id) ||
-        typeof p.context_revision !== "string" || !/^[a-f0-9]{64}$/.test(p.context_revision) ||
-        typeof p.label !== "string") continue;
+    if (!newAccountCatalogue?.values().some(client => ClientPresentation.managedProfile(newAccountCatalogue, client.name, p))) continue;
     managedOffers.set(`managed:${p.backend}:${p.id}`, p);
   }
   const available = managedOffers.has(last) || newAccounts.some((a) => a.id === last);
@@ -11792,18 +11868,18 @@ function fillAccounts(accounts, managed = [], last = form.account.value) {
   if ([t("common.loading"), t("new.accountLoadFailed")].includes($("#new-err").textContent)) $("#new-err").textContent = "";
 }
 function syncAccountChoice() {
-  const agent = ACCOUNT_PRESETS[form.preset.value], offered = form.account.options.length > 1;
+  const owner = ClientPresentation.presetOwner(newAccountCatalogue, form.preset.value), offered = form.account.options.length > 1;
   $("#new-account-row").hidden = !offered;
-  form.account.disabled = !offered || !agent;
+  form.account.disabled = !offered || !owner?.account?.profilePolicy;
   for (const option of form.account.options) {
     if (option.value.startsWith("managed:")) {
-      option.disabled = !managedOffers.has(option.value) || form.preset.value !== "codex";
+      option.disabled = !ClientPresentation.managedProfile(newAccountCatalogue, form.preset.value, managedOffers.get(option.value));
       continue;
     }
     const account = newAccounts.find((a) => a.id === option.value);
-    option.disabled = !!option.value && !!agent && (!!option.dataset.gone || !account?.[agent]);
+    option.disabled = !!option.value && (!!option.dataset.gone || !ClientPresentation.aliasAvailable(newAccountCatalogue, form.preset.value, account));
     if (account) {
-      const label = account.backend_labels?.[agent === "opencode" ? "opencode-v2" : agent];
+      const label = ClientPresentation.aliasLabel(newAccountCatalogue, form.preset.value, account);
       option.textContent = shortAccountLabel(typeof label === "string" ? label : account.label);
     }
   }
@@ -11811,18 +11887,20 @@ function syncAccountChoice() {
 // The alias to send: {} for the default account (or an agent without aliases), {id}, or {refused: message} when the
 // chosen alias has no folder for this agent or is no longer declared. A greyed option stays selected but FormData
 // leaves it out: it must never become the default account silently.
-const ACCOUNT_AGENT_NAMES = { claude: "Claude", codex: "Codex", opencode: "OpenCode", pi: "Pi" };
 function accountChoice() {
-  const agent = ACCOUNT_PRESETS[form.preset.value], option = form.account.selectedOptions[0];
-  if (!agent) return {};
+  const owner = ClientPresentation.presetOwner(newAccountCatalogue, form.preset.value), option = form.account.selectedOptions[0];
+  if (!knownAgentPreset(form.preset.value)) return {};
   if (option?.value.startsWith("managed:")) {
     const p = managedOffers.get(option.value);
-    if (!p || option.disabled || form.preset.value !== "codex") return {refused: t("new.managedProfileRefused")};
-    return {managed: {backend: p.backend, id: p.id, context_revision: p.context_revision}, selection: option.value};
+    const managed = ClientPresentation.managedProfile(newAccountCatalogue, form.preset.value, p);
+    if (!managed || option.disabled) return {refused: t("new.managedProfileRefused")};
+    return {managed, selection: option.value};
   }
-  if (form.account.disabled || !agent || !option?.value) return {};
+  // Only an explicit no-profile declaration makes a remembered alias irrelevant.
+  if (!option?.value || owner?.account?.profilePolicy === null) return {};
   if (option.dataset.gone) return { refused: t("new.accountGone", { id: option.value }) };
-  if (option.disabled) return { refused: t("server.accountNoFolder", { label: option.text, agent: ACCOUNT_AGENT_NAMES[agent] }) };
+  if (option.disabled || !owner?.account?.profilePolicy) return { refused: t("server.accountNoFolder", {
+    label: option.text, agent: owner?.account?.profilePolicy?.label || owner?.name || form.preset.value }) };
   return { id: option.value };
 }
 
@@ -11981,8 +12059,8 @@ async function submitNew(generation) {
     if (generation === newDialogGeneration) showCreatedSession(pending.id);
     return;
   }
-  if (ACCOUNT_PRESETS[form.preset.value] && !newAccountsReady
-      && (form.preset.value !== "pi" || form.account.value || store.get("account", ""))) {
+  if (knownAgentPreset(form.preset.value) && !newAccountsReady
+      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, store.get("account", ""))) {
     $("#new-err").textContent = t(newAccountsFailed ? "new.accountLoadFailed" : "common.loading");
     return;
   }
@@ -12297,6 +12375,7 @@ function layoutSessionNames() {
     .filter((id) => typeof id === "string" && id && !isAdjacentPane(id) && !isHist(id) && !/^t\d+$/.test(id));
 }
 function showKnownSessions() {
+  clientCatalogue = null;
   data = Progress.provisionalListing(Progress.readKnown(persistsInBrowser() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
 }
 
@@ -12616,6 +12695,7 @@ async function startMesh(context) {
   Object.assign(seen, store.get("seen", {}) || {});
   seenSince = store.get("seenSince", null);
   tab = store.get("tab", "live");
+  for (const key of Object.keys(hf)) delete hf[key];
   Object.assign(hf, histFilterDefaults(), store.get("hfilter", {}));
   tree.hidden = store.get("treeHidden", false);
   document.documentElement.style.setProperty("--side", `${store.get("side", 320)}px`);
@@ -12664,7 +12744,7 @@ window.addEventListener("pagehide", (event) => {
   else disposeLocalPage();
 });
 window.addEventListener("pageshow", (event) => {if (event.persisted) void resumeLocalPage();});
-// Cached focus must not overtake a choice made while inventory or the socket waited.
+// Cached or selected terminal focus must not overtake a newer choice while its socket waited.
 document.addEventListener("focusin", () => { meshCacheFocusRevision++; });
 function retirePageInput(preserveDraft = false) {
   if (preserveDraft && composeOwner?.open && !composeOwner.pending && cdlg.open && ctext.value) {

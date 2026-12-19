@@ -868,6 +868,10 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 .account-invitation-guide li { display: flex; align-items: flex-start; gap: 9px; min-width: 0; color: var(--fg); font-size: 13px; line-height: 1.45; counter-increment: account-step; }
 .account-invitation-guide li::before { content: counter(account-step); display: grid; place-items: center; flex: none; width: 21px; height: 21px; border: 1px solid var(--line); border-radius: 50%; color: var(--accent); font-size: 11px; }
 @media (max-width: 600px) { .account-invitation-guide ol { grid-template-columns: minmax(0, 1fr); } }
+#account-remote-discovery { overflow-wrap: anywhere; }
+#account-remote-discovery .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#account-remote-discovery textarea { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; }
+#account-remote-discovery code { display: block; margin: 8px 0; }
 #account-remote-discovery ul { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 #account-remote-discovery .account-runner-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
 #account-remote-discovery .account-runner-filter[hidden], #account-remote-discovery li[hidden] { display: none; }
@@ -876,14 +880,14 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 #account-remote-discovery li span { min-width: 0; }
 #account-remote-discovery .account-runner-registration { display: block; color: var(--mute); font-size: 11px; margin-top: 3px; }
 #account-remote-discovery li button { flex: none; }
-#account-remote-discovery dialog.account-runner-session-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(80vh, 640px); overflow: auto; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-#account-remote-discovery dialog.account-runner-session-dialog::backdrop { background: rgb(0 0 0 / 55%); }
-#account-remote-discovery .account-runner-session-dialog h2 { margin: 0 0 8px; font-size: 18px; }
-#account-remote-discovery .account-runner-session-dialog p { color: var(--mute); margin: 0 0 14px; }
-#account-remote-discovery .account-runner-session-dialog ul { max-height: 48vh; overflow: auto; }
-#account-remote-discovery .account-runner-session-dialog li { display: block; }
-#account-remote-discovery .account-runner-session-dialog li button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-#account-remote-discovery .account-runner-session-dialog > button { margin-top: 12px; }
+dialog.account-runner-session-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(80vh, 640px); overflow: auto; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+dialog.account-runner-session-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.account-runner-session-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.account-runner-session-dialog p { color: var(--mute); margin: 0 0 14px; }
+.account-runner-session-dialog ul { max-height: 48vh; overflow: auto; list-style: none; padding: 0; }
+.account-runner-session-dialog li { display: block; }
+.account-runner-session-dialog li button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.account-runner-session-dialog > button { margin-top: 12px; }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
 .remote-runner-pane { min-width: 0; margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
@@ -1693,6 +1697,8 @@ body.accounting #btn-new { display: none !important; }
 .forge-credential p:empty, #forge-watch-credentials-status:empty { margin: 0; }
 #forge-watch-github-form:not([hidden]) { display: grid; justify-items: start; gap: 8px; }
 #forge-watch-github-token { width: min(100%, 320px); box-sizing: border-box; }
+#session-request-fields { max-height: 45dvh; overflow: auto; }
+#session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Session capability references are never embedded or prefetched. */
 .detail:has(> .session-artifacts) { padding: 0; overflow: hidden; }
