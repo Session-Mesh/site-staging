@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "0003c85373e74dc85825373d2eb90cda2a41891c",
+  "source_commit": "d21fefd62d52d4a0eddca7cf38767073e6b3b5f6",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "c78e70638b67e5ad44e30399888d5962e602a3dac149c9f635272b8977b24073"
+      "sha256": "1841aff29bb9728bdbae9db9044a6a75c85aa25bf04fb86be5578741c7f688c2"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "28383a93a72a3d72835a46ac6272d85bc838ec12636eb936735f180c238cf4ef"
+      "sha256": "63d8473572b0c0d571964c641d3f73ae6890b0e666a9010f5efd63abb7f1b9fb"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "4a4d205d110b746122e1352b70f785d006c67442f7a61b88ba863ad830b7ca8d"
+      "sha256": "c106d00adf9a15c2f38999b07e051f7acd20d8bda4abf01e5b8b79e899055ef4"
     },
     {
       "path": "static/i18n/languages.json",
@@ -88,7 +88,7 @@
     },
     {
       "path": "static/i18n/server-messages.json",
-      "sha256": "b0e4a1ae872cc273cdfed858987c01a1bb0901a94f86cd0219767c03b28b156b"
+      "sha256": "3973ae1ac57a332034660fe91c23aa56d9721c223ce477abde3b324da0ce2184"
     },
     {
       "path": "static/icons/icon-192.png",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "259ddc4d99105ee7a10c85824ae69297015f188cd5578be384a20881398fc42b"
+      "sha256": "508cd9a5b19afe342469406c2e70603f3fee58fde81c06163d502c2601a3c02d"
     },
     {
       "path": "static/preview-paths.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "21a725155c0095a05e091371da09de51cd72714e1d387b26b95c22e485125019"
+      "sha256": "6b264e461b9151bd27c887c4ed5c5c60c897e9afb4feeb05aff9dbab547c1441"
     },
     {
       "path": "static/session-activity.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "eba024f3d620d2d526e2164020772a4942ab3093939b83f491ee79dc6725b2f7"
+      "sha256": "fa6d14a4b1e9cbaa29e7985a810d63760705913cfc969a4a7fe55019d13817f3"
     },
     {
       "path": "static/terminal-links.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "5619cb0658694ff647d1f8cc04824601cfc9992dcdea9cbfb7e870f319a00b4f"
+      "sha256": "725aad73a1bbd46be2a0ed313a96f99e4698c952f2eba493c125850944b7276c"
     },
     {
       "path": "static/workspace-spec.js",

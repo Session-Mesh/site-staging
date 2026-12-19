@@ -7082,19 +7082,34 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle) => {
     try {
-      const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
+      const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
           ...(reviewedDetails ? { reviewed_details: true } : {}),
+          ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
+      let response = await decide();
+      let polls = 0;
+      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+        await response.json().catch(() => null);
+        // The decision was accepted. Stop observing it without offering another launch.
+        if (polls >= 20) {
+          flash(t("paneActions.sessionRequest.launchPending"), 8000);
+          return "settled";
+        }
+        polls++;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await decide();
+      }
       if (response.ok) {
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
+        if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
@@ -7768,7 +7783,6 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
   10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
-whenTranslated(() => remoteRunnerDiscovery.retranslate());
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
   const key = event.detail?.key;
@@ -7777,10 +7791,12 @@ window.addEventListener('mesh-public-auth-status', event => {
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(key);
 });
-whenTranslated(() => {
+// Hosted Account can finish sign-in before the catalog and before any terminal transport opens.
+void MeshI18n.ready.then(() => {
+  remoteRunnerDiscovery.retranslate();
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(publicAccountAuthStatusKey);
-});
+}, () => {});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
   if (!document.body.classList.contains('public-account-auth-enabled'))
@@ -7792,7 +7808,9 @@ window.addEventListener('mesh-login-ready', event => {
   }
   remoteDiscoveryRead = event.detail.readDiscovery;
   remoteRunnerDiscovery.signedIn(typeof event.detail.selectRegistration === 'function'
-    ? event.detail.selectRegistration : undefined);
+    ? event.detail.selectRegistration : undefined,
+    typeof event.detail.attachment?.read === 'function' && typeof event.detail.attachment.requestId === 'string'
+      ? event.detail.attachment : undefined, event.detail.attachmentAttempt);
   showRemoteAccountSession(true);
 });
 window.addEventListener('mesh-login-ended', () => {
