@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "98925854e8c0caed3951a2f863c3cda386b00b4f",
+  "source_commit": "8ee5b9b696ace21e8fb70755031b94e1d5bc6cb5",
   "files": [
     {
       "path": "app/callback.html",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "5619cb0658694ff647d1f8cc04824601cfc9992dcdea9cbfb7e870f319a00b4f"
+      "sha256": "725aad73a1bbd46be2a0ed313a96f99e4698c952f2eba493c125850944b7276c"
     },
     {
       "path": "static/workspace-spec.js",
