@@ -7082,19 +7082,34 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle) => {
     try {
-      const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
+      const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
           ...(reviewedDetails ? { reviewed_details: true } : {}),
+          ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
+      let response = await decide();
+      let polls = 0;
+      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+        await response.json().catch(() => null);
+        // The decision was accepted. Stop observing it without offering another launch.
+        if (polls >= 20) {
+          flash(t("paneActions.sessionRequest.launchPending"), 8000);
+          return "settled";
+        }
+        polls++;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await decide();
+      }
       if (response.ok) {
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
+        if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
