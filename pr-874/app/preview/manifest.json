@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "34b6bbf64398a55eae846d75faff85c251f866d2",
+  "source_commit": "653b5451a94002a5b8cad50fa032a467fc6b1596",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "f5b235229b4c2246152ba963be433a5d3c8ac19a326ef5e1a1c3d0ef246cba36"
+      "sha256": "a0cbddc86aa1775a1db591efe1bb1a55984afdd778b804c514dd12c39753516e"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "bbfb3794509ecc6a4145f1cbd03d05d0e04f035ea0f2de7efdbb050a6efc6469"
+      "sha256": "777c9f9f8ac866b8fd9d4f81196d301ba35461d4ff4120061bd049143b5c977b"
     },
     {
       "path": "static/preview-paths.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "59648b481d0d7c5805668c4f617b14035f658f42220c325dfd02f8b71d3a63b3"
+      "sha256": "0ec4b7c2d84c36416d706ef1bc6e6f0c6333a0db1c75449d49e5dad47ceaaf91"
     },
     {
       "path": "static/session-activity.js",
@@ -140,7 +140,7 @@
     },
     {
       "path": "static/sessions-progress.js",
-      "sha256": "f235c6e7ed7bad8747d151efcd4f38b1ce64cb13081418f9d3db2f3da3b94c49"
+      "sha256": "87fbc827fc48425798c64d368f5ebeda3227cd2ee881dd3928e4842beeb39db3"
     },
     {
       "path": "static/shortcuts.js",
