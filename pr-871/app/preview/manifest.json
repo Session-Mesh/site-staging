@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "b1beb6c05a57ed055d9f402f253757802abfdeec",
+  "source_commit": "ede400ea49531f9376c5ccb84801347349b972b3",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "6f198b0c6a981a66dcee23ef5196eff15a23ed17d0ffe8c12161e41af66bb94d"
+      "sha256": "c7e7763e01860b131eaba558398641e532fb850495e36f9d9583117913e8c0e6"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "34dd4a48fc4113c3c34bb838489c1557a6598b9ba3ca49cae2bf2b80a46b635b"
+      "sha256": "f49ee29993f6bbebdbd3b9459f9fd333a92882d41f14ed15b620f2cb18841389"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "1559da76c89fb7e5314741d584ccc71cb46db6186e9535d8ee1c3adcce1f1270"
+      "sha256": "285fb024611f9e2babf93ca658ebed3575d87f2e811e81b9625df1de2c409084"
     },
     {
       "path": "static/i18n/languages.json",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "071265b1720cca5bf1c6f0e3a6fd432d6eecc22e05f925d0c0fadab3a4ad2a9c"
+      "sha256": "a3296e8c94c73bc2ab764889334783e94bf31f15ad3135372f36638ffec5d295"
     },
     {
       "path": "static/preview-paths.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "12b336d5d210a47aad11880bd1f1605a2b10295a335205f6f02a5b0bfa45ea05"
+      "sha256": "a307902f8865fb81d665ed34aea3a57b4b9e70efafffa35156f4d1dcfae0ca03"
     },
     {
       "path": "static/session-activity.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "53f77a02e4c03f224fdd344d8848d658e8510af25614391e9eb332811b9f1d9f"
+      "sha256": "c14645339fc05fac527af97160311626ecccead4ee7c9d2e39f319ba3610ec53"
     },
     {
       "path": "static/terminal-links.js",
