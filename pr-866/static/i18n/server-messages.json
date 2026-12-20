@@ -1,0 +1,1430 @@
+[
+  {
+    "pattern": "^Multiple OpenCode session selectors$",
+    "key": "server.opencodeMultipleSessions"
+  },
+  {
+    "pattern": "^Operator switch: foreground conversation is no longer idle; nothing was stopped$",
+    "key": "server.switchNoLongerIdle"
+  },
+  {
+    "pattern": "^Unexpected switch query$",
+    "key": "server.switchUnexpectedQuery"
+  },
+  {
+    "pattern": "^Invalid switch selection$",
+    "key": "server.switchInvalidSelection"
+  },
+  {
+    "pattern": "^Native account switch unavailable$",
+    "key": "server.switchNativeUnavailable"
+  },
+  {
+    "pattern": "^Session or account changed$",
+    "key": "server.switchSessionOrAccountChanged"
+  },
+  {
+    "pattern": "^Foreground conversation unavailable or busy$",
+    "key": "server.switchForegroundUnavailable"
+  },
+  {
+    "pattern": "^Foreground became idle before interruption$",
+    "key": "server.switchForegroundIdle"
+  },
+  {
+    "pattern": "^Foreground process changed$",
+    "key": "server.switchForegroundChanged"
+  },
+  {
+    "pattern": "^Target profile unavailable or changed$",
+    "key": "server.switchTargetChanged"
+  },
+  {
+    "pattern": "^Switch binding changed$",
+    "key": "server.switchBindingChanged"
+  },
+  {
+    "pattern": "^Session changed before switch request$",
+    "key": "server.switchSessionChanged"
+  },
+  {
+    "pattern": "^This OpenCode version is not supported by session-mesh \\(only 1\\.x and 2\\.x are\\): a conversation cannot be resumed$",
+    "key": "server.opencodeUnsupportedResumeRefused"
+  },
+  {
+    "pattern": "^The OpenCode version could not be read \\(opencode not found, or no version answer\\): a conversation cannot be resumed$",
+    "key": "server.opencodeUnreadableResumeRefused"
+  },
+  {
+    "pattern": "^OpenCode 2 would start an empty conversation: the conversation is not in OpenCode's store, resume refused$",
+    "key": "server.opencodeUnknownSession"
+  },
+  {
+    "pattern": "^OpenCode 2 does not take the option (?<name>\\S+): launch refused rather than started without it$",
+    "key": "server.opencodeOptionRefused"
+  },
+  {
+    "pattern": "^Invalid project request$",
+    "key": "server.projectInvalidRequest"
+  },
+  {
+    "pattern": "^Unsupported project operation$",
+    "key": "server.projectUnsupportedOperation"
+  },
+  {
+    "pattern": "^ptyhost is not responding \\(systemctl --user start session-mesh-pty\\)$",
+    "key": "server.ptyhostNotResponding"
+  },
+  {
+    "pattern": "^ptyhost did not confirm the prepared standby$",
+    "key": "server.ptyhostSessionUnconfirmed"
+  },
+  {
+    "pattern": "^Prepared standby no longer belongs to this restart$",
+    "key": "server.preparedStandbyOwnershipLost"
+  },
+  {
+    "pattern": "^ptyhost did not confirm the restored session$",
+    "key": "server.ptyhostRestoreUnconfirmed"
+  },
+  {
+    "pattern": "^ptyhost does not support conditional stop$",
+    "key": "server.ptyhostNoConditionalKill"
+  },
+  {
+    "pattern": "^Invalid ptyhost reply$",
+    "key": "server.ptyhostInvalidReply"
+  },
+  {
+    "pattern": "^Invalid terminal incarnation$",
+    "key": "server.invalidTerminalIncarnation"
+  },
+  {
+    "pattern": "^Conflicting terminal incarnation$",
+    "key": "server.conflictingTerminalIncarnation"
+  },
+  {
+    "pattern": "^Session replaced or stop already requested$",
+    "key": "server.sessionReplacedOrStopRequested"
+  },
+  {
+    "pattern": "^Session replaced or missing$",
+    "key": "server.sessionReplacedOrGone"
+  },
+  {
+    "pattern": "^Session replaced: reload the whiteboard$",
+    "key": "server.sessionReplacedReloadBoard"
+  },
+  {
+    "pattern": "^Session replaced$",
+    "key": "server.sessionReplaced"
+  },
+  {
+    "pattern": "^Conversation still active; standby session waiting: (?<name>.+)$",
+    "key": "server.conversationStillActive"
+  },
+  {
+    "pattern": "^Conversation stopped, but a standby session is available: (?<name>.+)$",
+    "key": "server.conversationStoppedFallback"
+  },
+  {
+    "pattern": "^The agent was not stopped \\((?<reason>.+)\\): nothing was started$",
+    "key": "server.agentNotStopped"
+  },
+  {
+    "pattern": "^Another program holds the terminal of session (?<name>.+): nothing was stopped\\. Quit it, or bring the agent back to the foreground, then ask again$",
+    "key": "server.agentForegroundTaken"
+  },
+  {
+    "pattern": "^The agent of session (?<name>.+) does not hold its terminal \\(it runs in the background, or beside another agent\\): nothing was stopped\\. Bring it to the foreground, then ask again$",
+    "key": "server.agentInBackground"
+  },
+  {
+    "pattern": "^ptyhost cannot tell what holds the terminal of session (?<name>.+): nothing was stopped\\. Quit the agent there, then resume the conversation$",
+    "key": "server.agentStateUnseen"
+  },
+  {
+    "pattern": "^The shell of session (?<name>.+) runs the agent without job control: it cannot be stopped alone, and nothing was stopped\\. Quit the agent there, then resume the conversation$",
+    "key": "server.agentWithoutJobControl"
+  },
+  {
+    "pattern": "^Conversation stopped; its agent could not be started again in session (?<name>.+)$",
+    "key": "server.agentNotStartedAgain"
+  },
+  {
+    "pattern": "^Non-canonical Pi command$",
+    "key": "server.piCommandNotCanonical"
+  },
+  {
+    "pattern": "^Non-canonical Copilot command$",
+    "key": "server.copilotCommandNotCanonical"
+  },
+  {
+    "pattern": "^Non-canonical Vibe command$",
+    "key": "server.vibeCommandNotCanonical"
+  },
+  {
+    "pattern": "^The conversation of a Copilot running outside the mesh cannot be known \\(no hook reports it, and a /new or /resume may have changed it since it started\\): the agent was not stopped$",
+    "key": "server.copilotConversationUnknown"
+  },
+  {
+    "pattern": "^invalid env$",
+    "key": "server.ptyhostEnvInvalid"
+  },
+  {
+    "pattern": "^Invalid request$",
+    "key": "server.ptyhostInvalidRequest"
+  },
+  {
+    "pattern": "^The offer is not the expected one$",
+    "key": "server.restoreOfferChanged"
+  },
+  {
+    "pattern": "^invalid request$",
+    "key": "server.ptyhostInvalidRequest"
+  },
+  {
+    "pattern": "^Name already taken$",
+    "key": "server.ptyhostNameTaken"
+  },
+  {
+    "pattern": "^Folder not found \\((?<path>.+?)\\): the agent was not stopped$",
+    "key": "server.folderNotFoundAgentKept"
+  },
+  {
+    "pattern": "^Folder not found: (?<path>.+)$",
+    "key": "server.folderNotFound"
+  },
+  {
+    "pattern": "^Folder outside the allowed workspace roots$",
+    "key": "server.folderOutsideRoots"
+  },
+  {
+    "pattern": "^Gemini CLI is not started in the home directory: it would take the real \\~/\\.gemini for a project folder \\(settings loaded twice, hooks run twice, \\~/\\.agents/skills not found\\)\\. Choose a subfolder\\. The agent was not stopped\\.$",
+    "key": "server.geminiInHomeAgentKept"
+  },
+  {
+    "pattern": "^Gemini CLI is not started in the home directory: it would take the real \\~/\\.gemini for a project folder \\(settings loaded twice, hooks run twice, \\~/\\.agents/skills not found\\)\\. Choose a subfolder\\.$",
+    "key": "server.geminiInHome"
+  },
+  {
+    "pattern": "^Gemini settings: (?<detail>.+)$",
+    "key": "server.geminiSettingsRefused"
+  },
+  {
+    "pattern": "^Unknown or disabled preset$",
+    "key": "server.presetUnknown"
+  },
+  {
+    "pattern": "^An account alias applies to Claude and Codex sessions only$",
+    "key": "server.accountAgentsOnly"
+  },
+  {
+    "pattern": "^Unknown account alias \\(accounts\\.json on the runner\\)$",
+    "key": "server.accountUnknown"
+  },
+  {
+    "pattern": "^The account alias (?<label>.+) has no (?<agent>\\S+) folder$",
+    "key": "server.accountNoFolder"
+  },
+  {
+    "pattern": "^Account alias refused: check accounts\\.json and its folders on the runner \\(details in the server log\\)$",
+    "key": "server.accountRefused"
+  },
+  {
+    "pattern": "^Agent stop outcome uncertain; inspect the session before resuming$",
+    "key": "server.switchStopUncertain"
+  },
+  {
+    "pattern": "^Default account context changed; nothing was stopped$",
+    "key": "server.defaultAccountSwitchChanged"
+  },
+  {
+    "pattern": "^Default account context is unavailable; nothing was stopped$",
+    "key": "server.switchDefaultUnknown"
+  },
+  {
+    "pattern": "^Account profile context changed; nothing was stopped$",
+    "key": "server.switchProfileChanged"
+  },
+  {
+    "pattern": "^Foreground agent changed; nothing was stopped$",
+    "key": "server.switchAgentChanged"
+  },
+  {
+    "pattern": "^Conversation changed since the request; nothing was stopped$",
+    "key": "server.switchConversationChanged"
+  },
+  {
+    "pattern": "^Account folder unavailable$",
+    "key": "server.switchFolderUnavailable"
+  },
+  {
+    "pattern": "^Native account switch requires a shell in this session$",
+    "key": "server.switchNeedsShell"
+  },
+  {
+    "pattern": "^Native account switch requires in-place relaunch support$",
+    "key": "server.switchNeedsRelaunch"
+  },
+  {
+    "pattern": "^This PTY host cannot bind the agent identity; nothing was stopped$",
+    "key": "server.switchHostUnbound"
+  },
+  {
+    "pattern": "^Account profile context unknown; nothing was stopped$",
+    "key": "server.switchProfileUnknown"
+  },
+  {
+    "pattern": "^Native account switch request has no valid binding$",
+    "key": "server.switchBindingInvalid"
+  },
+  {
+    "pattern": "^Foreground agent changed since the request; nothing was stopped$",
+    "key": "server.switchAgentChangedSinceRequest"
+  },
+  {
+    "pattern": "^Conflicting account contexts; resume refused$",
+    "key": "server.accountContextsConflicting"
+  },
+  {
+    "pattern": "^Default account context changed; resume refused$",
+    "key": "server.defaultAccountResumeChanged"
+  },
+  {
+    "pattern": "^Default account context unavailable; resume refused$",
+    "key": "server.defaultAccountResumeUnavailable"
+  },
+  {
+    "pattern": "^The conversation resumed under account (?<account>.+?), but the completed target copy remains\\. The operator must check the target account before another switch; do not ask again\\.$",
+    "key": "server.switchTargetCopyRemains"
+  },
+  {
+    "pattern": "^An older target copy was retained for recovery\\. It may receive late writes; review it before cleanup\\.$",
+    "key": "server.switchRecoveryCopyRetained"
+  },
+  {
+    "pattern": "^Pi switching requires two named profiles$",
+    "key": "server.piSwitchNeedsProfiles"
+  },
+  {
+    "pattern": "^Foreground Pi process unavailable; nothing was stopped$",
+    "key": "server.piForegroundUnavailable"
+  },
+  {
+    "pattern": "^Pi account context unavailable; nothing was stopped$",
+    "key": "server.piAccountUnavailable"
+  },
+  {
+    "pattern": "^Pi account switching requires a bound native terminal$",
+    "key": "server.piSwitchNeedsTerminal"
+  },
+  {
+    "pattern": "^OpenCode must be idle with no pending items; nothing was stopped$",
+    "key": "server.opencodeNotIdle"
+  },
+  {
+    "pattern": "^OpenCode switching requires two named profiles$",
+    "key": "server.opencodeNamedProfiles"
+  },
+  {
+    "pattern": "^Selected OpenCode profile launcher is unavailable$",
+    "key": "server.opencodeLauncherUnavailable"
+  },
+  {
+    "pattern": "^OpenCode profile locking is unavailable$",
+    "key": "server.opencodeLockUnavailable"
+  },
+  {
+    "pattern": "^OpenCode transfer capability unavailable; nothing was stopped$",
+    "key": "server.opencodeTransferUnavailable"
+  },
+  {
+    "pattern": "^OpenCode account switching requires a bound native terminal$",
+    "key": "server.opencodeNativeTerminalRequired"
+  },
+  {
+    "pattern": "^The target OpenCode profile is in use; nothing was stopped$",
+    "key": "server.opencodeTargetBusy"
+  },
+  {
+    "pattern": "^Pi transfer capability unavailable; nothing was stopped$",
+    "key": "server.piTransferUnavailable"
+  },
+  {
+    "pattern": "^Pi requires a bound native account profile; the session or recovery offer was not changed$",
+    "key": "server.piProfileUnavailable"
+  },
+  {
+    "pattern": "^Managed profile unavailable or changed; no session started$",
+    "key": "new.managedProfileRefused"
+  },
+  {
+    "pattern": "^Account profile context changed; resume refused$",
+    "key": "server.accountProfileResumeChanged"
+  },
+  {
+    "pattern": "^Account profile context unknown; resume refused$",
+    "key": "server.accountProfileResumeUnknown"
+  },
+  {
+    "pattern": "^An account applies to Claude, Codex and Pi conversations only$",
+    "key": "server.accountResumeAgentUnsupported"
+  },
+  {
+    "pattern": "^Account profiles are not enabled; resume refused$",
+    "key": "server.accountResumeProfilesDisabled"
+  },
+  {
+    "pattern": "^The conversation is not in this account's folder; resume refused$",
+    "key": "server.accountResumeNotInFolder"
+  },
+  {
+    "pattern": "^Account profile context changed; restart refused$",
+    "key": "server.accountProfileRestartChanged"
+  },
+  {
+    "pattern": "^Account profile context unknown; restart refused$",
+    "key": "server.accountProfileRestartUnknown"
+  },
+  {
+    "pattern": "^Selected Pi profile refuses competing session options$",
+    "key": "server.accountProfilePiOptions"
+  },
+  {
+    "pattern": "^Pi conversation is outside the selected profile$",
+    "key": "server.accountProfilePiConversation"
+  },
+  {
+    "pattern": "^Selected OpenCode profile requires a readable OpenCode 2 executable$",
+    "key": "server.accountProfileOpencodeExecutable"
+  },
+  {
+    "pattern": "^Launch preparation already consumed$",
+    "key": "server.launchPreparationConsumed"
+  },
+  {
+    "pattern": "^Conflicting launch preparations; nothing was started$",
+    "key": "server.launchPreparationConflict"
+  },
+  {
+    "pattern": "^Launch preparation context changed; nothing was started$",
+    "key": "server.launchPreparationContextChanged"
+  },
+  {
+    "pattern": "^Launch preparation environment changed; nothing was started$",
+    "key": "server.launchPreparationEnvironmentChanged"
+  },
+  {
+    "pattern": "^Client executable inspection unavailable$",
+    "key": "server.clientExecutableInspectionUnavailable"
+  },
+  {
+    "pattern": "^Prepared resume runtime unsupported$",
+    "key": "server.clientResumeRuntimeUnsupported"
+  },
+  {
+    "pattern": "^Client resume declaration mismatch$",
+    "key": "server.clientResumeDeclarationMismatch"
+  },
+  {
+    "pattern": "^Native profile switching is not qualified$",
+    "key": "server.accountProfileSwitchUnqualified"
+  },
+  {
+    "pattern": "^Invalid name \\(letters, digits, - and _\\)$",
+    "key": "server.nameInvalid"
+  },
+  {
+    "pattern": "^Session ID not found$",
+    "key": "server.sessionIdNotFound"
+  },
+  {
+    "pattern": "^Pi conversation missing or ambiguous; resume refused$",
+    "key": "server.piConversationMissing"
+  },
+  {
+    "pattern": "^the saved command has an option Mesh cannot read \\((?<option>.+?)\\) and names (?<name>\\S+): resume refused rather than restarted without \\S+$",
+    "key": "server.resumeRefusedUnreadOption"
+  },
+  {
+    "pattern": "^the saved command has a codex subcommand and names (?<name>\\S+): resume refused rather than restarted without \\S+$",
+    "key": "server.resumeRefusedSubcommand"
+  },
+  {
+    "pattern": "^the saved command has a launcher Mesh cannot read and names (?<name>\\S+): resume refused rather than restarted without \\S+$",
+    "key": "server.resumeRefusedLauncher"
+  },
+  {
+    "pattern": "^the session was started with codex exec, which is not interactive: resume refused$",
+    "key": "server.resumeRefusedCodexExec"
+  },
+  {
+    "pattern": "^the session was started with opencode run, which is not interactive: resume refused$",
+    "key": "server.resumeRefusedOpencodeRun"
+  },
+  {
+    "pattern": "^the saved command is a shell string Mesh cannot parse: resume refused$",
+    "key": "server.resumeRefusedShellString"
+  },
+  {
+    "pattern": "^the session was started with copilot -p or --acp, which is not interactive: resume refused$",
+    "key": "server.resumeRefusedCopilotPrint"
+  },
+  {
+    "pattern": "^No recognized agent in this session$",
+    "key": "server.noAgentInSession"
+  },
+  {
+    "pattern": "^A restart is already in progress for this agent$",
+    "key": "server.relaunchAlreadyRunning"
+  },
+  {
+    "pattern": "^The process did not stop; nothing was restarted$",
+    "key": "server.processNotStopped"
+  },
+  {
+    "pattern": "^The agent is stopped but the restart failed \\((?<reason>.+?)\\); restart it by hand: cd (?<cwd>.+?) && (?<command>.+)$",
+    "key": "server.relaunchFailed"
+  },
+  {
+    "pattern": "^Integer pid expected$",
+    "key": "server.pidExpected"
+  },
+  {
+    "pattern": "^Session not found$",
+    "key": "server.sessionNotFound"
+  },
+  {
+    "pattern": "^Pi does not report a reliable idle state; manual restart only$",
+    "key": "server.piNoIdle"
+  },
+  {
+    "pattern": "^This agent does not report a reliable idle state; manual restart only$",
+    "key": "server.noReliableIdle"
+  },
+  {
+    "pattern": "^Mistral Vibe: (?<detail>.+)$",
+    "key": "server.vibeRefused"
+  },
+  {
+    "pattern": "^the session was started with vibe --prompt, which is not interactive: resume refused$",
+    "key": "server.resumeRefusedVibePrompt"
+  },
+  {
+    "pattern": "^the saved command has a vibe subcommand and names (?<name>\\S+): resume refused rather than restarted without \\S+$",
+    "key": "server.resumeRefusedVibeSubcommand"
+  },
+  {
+    "pattern": "^Unknown mode$",
+    "key": "server.modeUnknown"
+  },
+  {
+    "pattern": "^Search took too long$",
+    "key": "server.searchTooLong"
+  },
+  {
+    "pattern": "^Search replaced by a newer one$",
+    "key": "server.searchSuperseded"
+  },
+  {
+    "pattern": "^History is being indexed, try again in a moment$",
+    "key": "server.historyIndexing"
+  },
+  {
+    "pattern": "^(?<agent>.+?) is still running in the mesh: stop it first$",
+    "key": "server.agentStillRunningInMesh"
+  },
+  {
+    "pattern": "^(?<agent>.+?) is still running in (?<host>.+?): stop it first$",
+    "key": "server.agentStillRunning"
+  },
+  {
+    "pattern": "^(?<agent>.+?) may still be running in (?<host>.+?): its conversation id is only a guess, check that terminal first$",
+    "key": "server.agentMaybeRunning"
+  },
+  {
+    "pattern": "^Transcript modified less than 2 min ago: the session may still be running$",
+    "key": "server.transcriptRecentlyModified"
+  },
+  {
+    "pattern": "^Mesh does not delete (?<agent>\\S+) conversations: remove it with \\S+ itself$",
+    "key": "server.historyDeleteUnsupported"
+  },
+  {
+    "pattern": "^Mesh starts Gemini in a private home of its own: a conversation of your own ~/\\.gemini cannot be resumed here, only with the command on the card$",
+    "key": "server.geminiNotResumableHere"
+  },
+  {
+    "pattern": "^Antigravity does not record this conversation's folder: resume it from its folder with the command on the card$",
+    "key": "server.agyNotResumableHere"
+  },
+  {
+    "pattern": "^Resume already in progress$",
+    "key": "server.historyResumeInProgress"
+  },
+  {
+    "pattern": "^This conversation was just restored: nothing was started$",
+    "key": "server.conversationJustRestored"
+  },
+  {
+    "pattern": "^ptyhost reply not understood: the session may still appear$",
+    "key": "server.ptyhostReplyNotUnderstood"
+  },
+  {
+    "pattern": "^This conversation is running in (?<host>.+?): use “Restart” on that terminal$",
+    "key": "server.conversationRunningElsewhere"
+  },
+  {
+    "pattern": "^The session folder no longer exists: (?<path>.+)$",
+    "key": "server.sessionFolderGone"
+  },
+  {
+    "pattern": "^Pi transcript missing or ambiguous$",
+    "key": "server.piTranscriptMissing"
+  },
+  {
+    "pattern": "^Empty file$",
+    "key": "server.emptyFile"
+  },
+  {
+    "pattern": "^JSON object expected$",
+    "key": "server.jsonObjectExpected"
+  },
+  {
+    "pattern": "^Invalid JSON body$",
+    "key": "server.jsonBodyInvalid"
+  },
+  {
+    "pattern": "^Empty body expected$",
+    "key": "server.emptyBodyExpected"
+  },
+  {
+    "pattern": "^Rename interrupted: check the organization and the recovery$",
+    "key": "server.renameInterrupted"
+  },
+  {
+    "pattern": "^Rename cancelled: the recovery snapshot could not be updated$",
+    "key": "server.renameCancelled"
+  },
+  {
+    "pattern": "^created required$",
+    "key": "server.createdRequired"
+  },
+  {
+    "pattern": "^Demo session replaced$",
+    "key": "server.demoSessionReplaced"
+  },
+  {
+    "pattern": "^Demo session missing$",
+    "key": "server.demoSessionMissing"
+  },
+  {
+    "pattern": "^Demo missing$",
+    "key": "server.demoMissing"
+  },
+  {
+    "pattern": "^Demo revision unavailable$",
+    "key": "server.demoRevisionUnavailable"
+  },
+  {
+    "pattern": "^Demo ID required$",
+    "key": "server.demoIdRequired"
+  },
+  {
+    "pattern": "^Demo version out of date$",
+    "key": "server.demoVersionStale"
+  },
+  {
+    "pattern": "^Invalid revisions request$",
+    "key": "server.demoRevisionsQueryInvalid"
+  },
+  {
+    "pattern": "^Invalid demo scene$",
+    "key": "server.demoSceneInvalid"
+  },
+  {
+    "pattern": "^Demo scene too large$",
+    "key": "server.demoSceneTooLarge"
+  },
+  {
+    "pattern": "^Invalid demo restore$",
+    "key": "server.demoRestoreInvalid"
+  },
+  {
+    "pattern": "^Invalid restore request$",
+    "key": "server.demoRestoreQueryInvalid"
+  },
+  {
+    "pattern": "^Invalid demo ID$",
+    "key": "server.demoIdInvalid"
+  },
+  {
+    "pattern": "^Invalid demo revision$",
+    "key": "server.demoRevisionInvalid"
+  },
+  {
+    "pattern": "^Invalid demo identity$",
+    "key": "server.demoIdentityInvalid"
+  },
+  {
+    "pattern": "^Demo storage is not private$",
+    "key": "server.demoStorageNotPrivate"
+  },
+  {
+    "pattern": "^Demo storage unavailable$",
+    "key": "server.demoStorageUnavailable"
+  },
+  {
+    "pattern": "^Demo storage too large$",
+    "key": "server.demoStorageTooLarge"
+  },
+  {
+    "pattern": "^Demo storage unreadable$",
+    "key": "server.demoStorageUnreadable"
+  },
+  {
+    "pattern": "^Invalid demo storage$",
+    "key": "server.demoStorageInvalid"
+  },
+  {
+    "pattern": "^Demo catalog too large$",
+    "key": "server.demoCatalogTooLarge"
+  },
+  {
+    "pattern": "^Demo catalog unreadable$",
+    "key": "server.demoCatalogUnreadable"
+  },
+  {
+    "pattern": "^Invalid demo catalog$",
+    "key": "server.demoCatalogInvalid"
+  },
+  {
+    "pattern": "^Demo capacity reached$",
+    "key": "server.demoCapacityReached"
+  },
+  {
+    "pattern": "^Could not save the demo$",
+    "key": "server.demoSaveFailed"
+  },
+  {
+    "pattern": "^Could not save the catalog$",
+    "key": "server.demoCatalogSaveFailed"
+  },
+  {
+    "pattern": "^A new demo starts at revision zero$",
+    "key": "server.demoNewStartsAtZero"
+  },
+  {
+    "pattern": "^Session still active$",
+    "key": "server.demoSessionStillActive"
+  },
+  {
+    "pattern": "^Archive missing or revision changed$",
+    "key": "server.demoArchiveChanged"
+  },
+  {
+    "pattern": "^Catalog missing or changed$",
+    "key": "server.demoCatalogChanged"
+  },
+  {
+    "pattern": "^Whiteboard version out of date$",
+    "key": "server.boardVersionStale"
+  },
+  {
+    "pattern": "^Whiteboard revision unavailable$",
+    "key": "server.boardRevisionUnavailable"
+  },
+  {
+    "pattern": "^Whiteboard storage unavailable$",
+    "key": "server.boardStorageUnavailable"
+  },
+  {
+    "pattern": "^Whiteboard document corrupted, cannot save$",
+    "key": "server.boardCorrupt"
+  },
+  {
+    "pattern": "^Could not save the whiteboard$",
+    "key": "server.boardSaveFailed"
+  },
+  {
+    "pattern": "^Invalid Excalidraw document$",
+    "key": "server.excalidrawInvalid"
+  },
+  {
+    "pattern": "^Excalidraw document too large$",
+    "key": "server.excalidrawTooLarge"
+  },
+  {
+    "pattern": "^Invalid whiteboard provenance$",
+    "key": "server.boardProvenanceInvalid"
+  },
+  {
+    "pattern": "^Invalid whiteboard date$",
+    "key": "server.boardDateInvalid"
+  },
+  {
+    "pattern": "^Invalid whiteboard restore$",
+    "key": "server.boardRestoreInvalid"
+  },
+  {
+    "pattern": "^Invalid session list$",
+    "key": "server.sessionListInvalid"
+  },
+  {
+    "pattern": "^Agent message or session unavailable$",
+    "key": "server.mailUnavailable"
+  },
+  {
+    "pattern": "^Agent inbox full$",
+    "key": "server.mailInboxFull"
+  },
+  {
+    "pattern": "^Invalid agent message fields$",
+    "key": "server.mailFieldsInvalid"
+  },
+  {
+    "pattern": "^Agent message storage unavailable$",
+    "key": "server.mailStorageUnavailable"
+  },
+  {
+    "pattern": "^Agent messages corrupted, cannot save$",
+    "key": "server.mailCorrupt"
+  },
+  {
+    "pattern": "^Could not save agent messages$",
+    "key": "server.mailSaveFailed"
+  },
+  {
+    "pattern": "^Invalid authorization request ID$",
+    "key": "server.consentRequestIdInvalid"
+  },
+  {
+    "pattern": "^Invalid authorization decision$",
+    "key": "server.consentDecisionInvalid"
+  },
+  {
+    "pattern": "^Invalid authorization decision date$",
+    "key": "server.consentDecisionDateInvalid"
+  },
+  {
+    "pattern": "^Invalid authorization policy ID$",
+    "key": "server.consentPolicyIdInvalid"
+  },
+  {
+    "pattern": "^Requesting session replaced$",
+    "key": "server.sourceSessionReplaced"
+  },
+  {
+    "pattern": "^Session folder not found$",
+    "key": "server.sessionFolderNotFound"
+  },
+  {
+    "pattern": "^Agent (?<agent>.+) is disabled in the configuration$",
+    "key": "server.agentDisabledInConfig"
+  },
+  {
+    "pattern": "^Session settings helper busy$",
+    "key": "server.sessionSettingsBusy"
+  },
+  {
+    "pattern": "^Session settings helper unavailable$",
+    "key": "server.sessionSettingsUnavailable"
+  },
+  {
+    "pattern": "^Settings changes require a supported agent, an exact conversation and an allowed working directory$",
+    "key": "server.sessionSettingsNeedsConversation"
+  },
+  {
+    "pattern": "^Requesting conversation or working directory is no longer available$",
+    "key": "server.sessionSettingsContextUnavailable"
+  },
+  {
+    "pattern": "^Requesting agent, conversation or working directory changed$",
+    "key": "server.sessionSettingsContextChanged"
+  },
+  {
+    "pattern": "^Invalid session settings helper response$",
+    "key": "server.sessionSettingsBadReply"
+  },
+  {
+    "pattern": "^The agent may have received a stop signal\\. Check the session before retrying$",
+    "key": "server.agentStopUncertain"
+  },
+  {
+    "pattern": "^Unread launch arguments prevent a settings change$",
+    "key": "server.settingsUnreadArguments"
+  },
+  {
+    "pattern": "^Agent to resume unavailable$",
+    "key": "server.resumeAgentUnavailable"
+  },
+  {
+    "pattern": "^Action failed$",
+    "key": "server.actionFailed"
+  },
+  {
+    "pattern": "^Invalid restart selection$",
+    "key": "server.restartInvalidSelection"
+  },
+  {
+    "pattern": "^The session changed; nothing was stopped$",
+    "key": "server.restartSessionChanged"
+  },
+  {
+    "pattern": "^The foreground conversation changed; nothing was stopped$",
+    "key": "server.restartAgentChanged"
+  },
+  {
+    "pattern": "^The agent's launch context changed; nothing was stopped$",
+    "key": "server.restartLaunchChanged"
+  },
+  {
+    "pattern": "^An exact foreground conversation is required to restart$",
+    "key": "server.restartConversationRequired"
+  },
+  {
+    "pattern": "^The resumed agent could not be verified\\. Check the terminal\\. If the agent has exited, close the empty terminal and recover the conversation from History\\.$",
+    "key": "server.restartUnconfirmed"
+  },
+  {
+    "pattern": "^This session cannot restart its agent in place$",
+    "key": "server.restartInPlaceUnavailable"
+  },
+  {
+    "pattern": "^A restart is already in progress for this session$",
+    "key": "server.restartAlreadyPending"
+  },
+  {
+    "pattern": "^The saved launch command could not be identified$",
+    "key": "server.restartUnknownLauncher"
+  },
+  {
+    "pattern": "^Restart cannot preserve the launch option (?<option>[a-zA-Z0-9-]+)$",
+    "key": "server.restartDroppedSetting"
+  },
+  {
+    "pattern": "^The conversation is unavailable in the current account; nothing was stopped$",
+    "key": "server.restartConversationUnavailable"
+  },
+  {
+    "pattern": "^Execution result unknown after restart$",
+    "key": "server.actionResultUnknown"
+  },
+  {
+    "pattern": "^Authorization expired before execution$",
+    "key": "server.actionAuthorizationExpired"
+  },
+  {
+    "pattern": "^Invalid decision$",
+    "key": "server.decisionInvalid"
+  },
+  {
+    "pattern": "^Request missing, lease lost or incompatible decision$",
+    "key": "server.requestGoneOrIncompatible"
+  },
+  {
+    "pattern": "^Invalid tab identity$",
+    "key": "server.tabIdentityInvalid"
+  },
+  {
+    "pattern": "^Invalid lease$",
+    "key": "server.leaseInvalid"
+  },
+  {
+    "pattern": "^names: a list of at most (?<max>\\d+) session names$",
+    "key": "server.restoreNamesLimit"
+  },
+  {
+    "pattern": "^Not found, already restored or folder gone$",
+    "key": "server.restoreNotFound"
+  },
+  {
+    "pattern": "^Unknown conversation ID: restarted as a plain shell$",
+    "key": "server.restoreNoteUnknownConversation"
+  },
+  {
+    "pattern": "^Conversation claimed by another session: restarted as a plain shell$",
+    "key": "server.restoreNoteConversationClaimed"
+  },
+  {
+    "pattern": "^Conversation not found: restarted as a plain shell$",
+    "key": "server.restoreNoteConversationNotFound"
+  },
+  {
+    "pattern": "^This conversation is claimed by another session: nothing was started$",
+    "key": "server.launchConversationClaimed"
+  },
+  {
+    "pattern": "^The conversation could not be recorded: nothing was started$",
+    "key": "server.launchConversationNotRecorded"
+  },
+  {
+    "pattern": "^This conversation is already running \\(another session\\): nothing was started$",
+    "key": "server.launchConversationRunning"
+  },
+  {
+    "pattern": "^This conversation is already running \\(another session\\): nothing was restarted$",
+    "key": "server.restoreAlreadyRunning"
+  },
+  {
+    "pattern": "^An exact restore is in progress for this offer: repeat the exact request, or discard the offer$",
+    "key": "server.restoreInProgress"
+  },
+  {
+    "pattern": "^A restore of this offer was sent a moment ago and its outcome is unknown: the session may still appear\\. Wait a little, then look at the sessions again$",
+    "key": "server.restoreOfferHeld"
+  },
+  {
+    "pattern": "^Nothing was created \\(the restore intent could not be recorded\\): repeat the same request; if it answers restore-interrupted, discard the offer$",
+    "key": "artifacts.restoreIntentUnavailable"
+  },
+  {
+    "pattern": "^Artifact transfer completion unverified\\. Repeat the restore to finish this session\\.$",
+    "key": "artifacts.transferPending"
+  },
+  {
+    "pattern": "^Whiteboard storage unavailable: nothing was restored and the offer is kept\\. Try again once the whiteboard storage works$",
+    "key": "server.restoreBoardStoreUnavailable"
+  },
+  {
+    "pattern": "^agent mail not transferred \\(kept for the old identity\\): the restored session is not exactly the offered one$",
+    "key": "server.mailNotTransferredExact"
+  },
+  {
+    "pattern": "^agent mail not transferred \\(kept for the old identity\\)$",
+    "key": "server.mailNotTransferred"
+  },
+  {
+    "pattern": "^mail expired: agent mail is kept 24 hours after the loss; none was found for this session$",
+    "key": "server.mailExpired"
+  },
+  {
+    "pattern": "^restored under another name: (?<name>.+)$",
+    "key": "server.restoredUnderName"
+  },
+  {
+    "pattern": "^organisation not restored$",
+    "key": "server.organisationNotRestored"
+  },
+  {
+    "pattern": "^Push unavailable \\(Python cryptography package missing\\)$",
+    "key": "server.pushUnavailable"
+  },
+  {
+    "pattern": "^Unreadable VAPID key: (?<reason>.+)$",
+    "key": "server.vapidKeyUnreadable"
+  },
+  {
+    "pattern": "^detail: boolean expected$",
+    "key": "server.detailBooleanExpected"
+  },
+  {
+    "pattern": "^Device not subscribed$",
+    "key": "server.deviceNotSubscribed"
+  },
+  {
+    "pattern": "^Invalid subscription$",
+    "key": "server.subscriptionInvalid"
+  },
+  {
+    "pattern": "^Invalid keys$",
+    "key": "server.keysInvalid"
+  },
+  {
+    "pattern": "^Answer buttons disabled: the owner enables them with MESH_ANSWER_BUTTONS=1 in the server environment$",
+    "key": "server.answerButtonsDisabled"
+  },
+  {
+    "pattern": "^Action expired: open the session$",
+    "key": "server.actionExpired"
+  },
+  {
+    "pattern": "^Invalid action$",
+    "key": "server.actionInvalid"
+  },
+  {
+    "pattern": "^The session is no longer waiting for this answer: open it$",
+    "key": "server.noLongerWaiting"
+  },
+  {
+    "pattern": "^Session unreachable: (?<reason>.+)$",
+    "key": "server.sessionUnreachable"
+  },
+  {
+    "pattern": "^Pi not found in ~\\/\\.local\\/bin or PATH$",
+    "key": "server.piNotFound"
+  },
+  {
+    "pattern": "^Could not check the Pi version$",
+    "key": "server.piVersionCheckFailed"
+  },
+  {
+    "pattern": "^Unknown Pi version; Mesh MCP requires Pi 1\\.3\\.0 or later$",
+    "key": "server.piVersionUnknown"
+  },
+  {
+    "pattern": "^Pi (?<version>\\d+(?:\\.\\d+)*) does not support Mesh MCP; Pi 1\\.3\\.0 or later required$",
+    "key": "server.piVersionUnsupported"
+  },
+  {
+    "pattern": "^Mesh MCP server unavailable: (?<path>.+)$",
+    "key": "server.meshMcpUnavailable"
+  },
+  {
+    "pattern": "^Invalid Pi MCP configuration$",
+    "key": "server.piMcpConfigInvalid"
+  },
+  {
+    "pattern": "^Could not prepare Mesh MCP for Pi: (?<reason>.+)$",
+    "key": "server.piMcpPrepareFailed"
+  },
+  {
+    "pattern": "^“(?<field>.+?)” must be a string$",
+    "key": "server.fieldMustBeString"
+  },
+  {
+    "pattern": "^Mesh session not found$",
+    "key": "server.meshSessionNotFound"
+  },
+  {
+    "pattern": "^Unknown folder: (?<folder>.+)$",
+    "key": "server.folderUnknownNamed"
+  },
+  {
+    "pattern": "^Empty folder name$",
+    "key": "server.folderNameEmpty"
+  },
+  {
+    "pattern": "^Unknown folder or empty name$",
+    "key": "server.folderUnknownOrEmpty"
+  },
+  {
+    "pattern": "^The folder “(?<folder>.+?)” already exists$",
+    "key": "server.folderExists"
+  },
+  {
+    "pattern": "^Unknown folder$",
+    "key": "server.folderUnknown"
+  },
+  {
+    "pattern": "^Unknown operation: (?<operation>.+)$",
+    "key": "server.operationUnknown"
+  },
+  {
+    "pattern": "^Protected folder$",
+    "key": "server.protectedFolder"
+  },
+  {
+    "pattern": "^Outside the allowed folders$",
+    "key": "server.outsideAllowedFolders"
+  },
+  {
+    "pattern": "^Read denied$",
+    "key": "server.readDenied"
+  },
+  {
+    "pattern": "^Path expected$",
+    "key": "server.pathExpected"
+  },
+  {
+    "pattern": "^Protected folder unavailable$",
+    "key": "server.protectedFolderUnavailable"
+  },
+  {
+    "pattern": "^Document refused: protected folder$",
+    "key": "server.documentDeniedProtected"
+  },
+  {
+    "pattern": "^Not found: (?<path>.+)$",
+    "key": "server.notFoundPath"
+  },
+  {
+    "pattern": "^Not found$",
+    "key": "server.notFound"
+  },
+  {
+    "pattern": "^Unreadable file name$",
+    "key": "server.fileNameUnreadable"
+  },
+  {
+    "pattern": "^Link expired: reopen the document from the mesh$",
+    "key": "server.viewLinkExpired"
+  },
+  {
+    "pattern": "^Invalid target$",
+    "key": "server.targetInvalid"
+  },
+  {
+    "pattern": "^A web page does not open in a panel; open it in a browser$",
+    "key": "server.webPageNotInPanel"
+  },
+  {
+    "pattern": "^Absolute http\\(s\\) URL expected$",
+    "key": "server.absoluteUrlExpected"
+  },
+  {
+    "pattern": "^No system browser available$",
+    "key": "server.noSystemBrowser"
+  },
+  {
+    "pattern": "^Could not launch the system browser$",
+    "key": "server.systemBrowserFailed"
+  },
+  {
+    "pattern": "^targets: list of paths expected$",
+    "key": "server.targetsListExpected"
+  },
+  {
+    "pattern": "^WebSocket expected$",
+    "key": "server.websocketExpected"
+  },
+  {
+    "pattern": "^The PTY host cannot safely bind the agent process; nothing was stopped$",
+    "key": "server.settingsHostUnbound"
+  },
+  {
+    "pattern": "^The requesting foreground agent is unavailable; nothing was stopped$",
+    "key": "server.settingsAgentUnavailable"
+  },
+  {
+    "pattern": "^The agent process identity is unavailable; nothing was stopped$",
+    "key": "server.settingsIdentityUnavailable"
+  },
+  {
+    "pattern": "^The agent cannot be safely stopped alone; nothing was stopped$",
+    "key": "server.settingsStopUnbound"
+  },
+  {
+    "pattern": "^Settings approval invalidated during upgrade$",
+    "key": "server.settingsApprovalInvalidated"
+  },
+  {
+    "pattern": "^The stored launch options cannot be read \\(.+\\): fix or remove .+$",
+    "key": "server.optionsStoredUnreadable"
+  },
+  {
+    "pattern": "^the options file cannot be written: (?<reason>.+)$",
+    "key": "server.optionsUnwritable"
+  },
+  {
+    "pattern": "^Options are longer than (?<max>\\S+) characters$",
+    "key": "server.optionsTooLong"
+  },
+  {
+    "pattern": "^Options must be on one line$",
+    "key": "server.optionsOneLine"
+  },
+  {
+    "pattern": "^Options cannot be read: (?<reason>.*)$",
+    "key": "server.optionsUnreadable"
+  },
+  {
+    "pattern": "^Options are more than (?<max>\\S+) tokens$",
+    "key": "server.optionsTooManyTokens"
+  },
+  {
+    "pattern": "^One option is longer than (?<max>\\S+) bytes$",
+    "key": "server.optionsTokenTooLong"
+  },
+  {
+    "pattern": "^Launch refused: (?<option>.+) is not allowed in the launch options \\(it removes the agent's approvals or its sandbox, or it picks its conversation\\)$",
+    "key": "server.optionsRefused"
+  },
+  {
+    "pattern": "^Options must be a string$",
+    "key": "server.optionsNotString"
+  },
+  {
+    "pattern": "^Options are for a known agent only$",
+    "key": "server.optionsAgentOnly"
+  },
+  {
+    "pattern": "^Unknown agent preset: (?<preset>.+)$",
+    "key": "server.optionsUnknownPreset"
+  },
+  {
+    "pattern": "^Options hold an empty argument$",
+    "key": "server.optionsEmptyArgument"
+  },
+  {
+    "pattern": "^Approved launch options unavailable; request approval again$",
+    "key": "server.approvedOptionsUnavailable"
+  },
+  {
+    "pattern": "^Launch options revision required$",
+    "key": "server.optionsRevisionRequired"
+  },
+  {
+    "pattern": "^OpenCode 2 cannot use a model option on a new session$",
+    "key": "server.opencode2FreshModel"
+  },
+  {
+    "pattern": "^Flow journal unavailable$",
+    "key": "server.flowJournalUnavailable"
+  },
+  {
+    "pattern": "^Native\\ switch\\ requires\\ a\\ durable\\ request\\ identity;\\ nothing\\ was\\ stopped$",
+    "key": "server.switchRequestIdentity"
+  },
+  {
+    "pattern": "^Session\\ identity\\ unavailable;\\ nothing\\ was\\ stopped$",
+    "key": "server.switchSessionIdentity"
+  },
+  {
+    "pattern": "^Session input is not quiescent \\((?<reason>.+)\\); nothing was stopped$",
+    "key": "server.switchInputBusy"
+  },
+  {
+    "pattern": "^Switch\\ recovery\\ evidence\\ already\\ exists;\\ inspect\\ the\\ session$",
+    "key": "server.switchEvidenceExists"
+  },
+  {
+    "pattern": "^Conflicting\\ restart\\ bindings;\\ nothing\\ was\\ stopped$",
+    "key": "server.switchBindingConflict"
+  },
+  {
+    "pattern": "^Explicit\\ fence\\ release\\ required$",
+    "key": "server.switchReleaseRequired"
+  },
+  {
+    "pattern": "^Switch\\ is\\ still\\ executing$",
+    "key": "server.switchExecuting"
+  },
+  {
+    "pattern": "^No\\ recoverable\\ fence\\ evidence$",
+    "key": "server.switchEvidenceMissing"
+  },
+  {
+    "pattern": "^Fence\\ evidence\\ does\\ not\\ match\\ the\\ request$",
+    "key": "server.switchEvidenceMismatch"
+  },
+  {
+    "pattern": "^Original\\ terminal\\ not\\ found;\\ fence\\ was\\ not\\ released$",
+    "key": "server.switchTerminalMissing"
+  },
+  {
+    "pattern": "^Fence\\ may\\ already\\ be\\ released\\ or\\ held\\ by\\ another\\ owner;\\ inspect\\ before\\ another\\ action$",
+    "key": "server.switchReleaseAmbiguous"
+  },
+  {
+    "pattern": "^Fence\\ release\\ could\\ not\\ be\\ confirmed;\\ inspect\\ before\\ another\\ action$",
+    "key": "server.switchReleaseUnconfirmed"
+  },
+  {
+    "pattern": "^Account carry safety capability unavailable; nothing was stopped$",
+    "key": "server.switchCarryCapability"
+  },
+  {
+    "pattern": "^Private OpenCode route socket is unavailable$",
+    "key": "server.opencodePrivateRouteUnavailable"
+  },
+  {
+    "pattern": "^OpenCode conversation lineage could not be confirmed; nothing was stopped$",
+    "key": "server.opencodeLineageUnconfirmed"
+  },
+  {
+    "pattern": "^OpenCode target checkpoint could not be repaired; fence was not released$",
+    "key": "server.opencodeCheckpointRepairFailed"
+  },
+  {
+    "pattern": "^OpenCode target exit could not be confirmed; fence was not released$",
+    "key": "server.opencodeTargetExitUnconfirmed"
+  },
+  {
+    "pattern": "^Account migration or switch is busy; nothing was stopped$",
+    "key": "server.switchMigrationBusy"
+  },
+  {
+    "pattern": "^Account migration or switch context changed; inspect the session$",
+    "key": "server.switchMigrationChanged"
+  },
+  {
+    "pattern": "^Bound account conversation unavailable; restore refused$",
+    "key": "server.boundRestoreUnavailable"
+  },
+  {
+    "pattern": "^Standby cleanup unconfirmed; inspect before another action$",
+    "key": "server.switchStandbyCleanupUnconfirmed"
+  },
+  {
+    "pattern": "^Source stop unconfirmed; inspect before another action$",
+    "key": "server.switchSourceStopUnconfirmed"
+  },
+  {
+    "pattern": "^Invalid session list folder$",
+    "key": "server.invalidSessionListFolder"
+  },
+  {
+    "pattern": "^Invalid native startup arguments$",
+    "key": "server.invalidNativeStartupArguments"
+  },
+  {
+    "pattern": "^Native startup command is too long$",
+    "key": "server.nativeStartupCommandIsTooLong"
+  },
+  {
+    "pattern": "^Invalid request fields$",
+    "key": "server.invalidRequestFields"
+  },
+  {
+    "pattern": "^Review the session request details in an updated Mesh page before approving$",
+    "key": "server.reviewTheSessionRequestDetailsInAnUpdatedMeshPageBeforeApproving"
+  },
+  {
+    "pattern": "^Working directory must be an absolute path$",
+    "key": "server.workingDirectoryMustBeAnAbsolutePath"
+  },
+  {
+    "pattern": "^Working directory is missing or inaccessible$",
+    "key": "server.workingDirectoryIsMissingOrInaccessible"
+  },
+  {
+    "pattern": "^Unsupported reasoning effort$",
+    "key": "server.unsupportedReasoningEffort"
+  },
+  {
+    "pattern": "^Initial prompt is ambiguous with a CLI command$",
+    "key": "server.initialPromptIsAmbiguousWithACliCommand"
+  },
+  {
+    "pattern": "^A custom command cannot select a backend account, model, effort or initial prompt$",
+    "key": "server.aCustomCommandCannotSelectABackendAccountModelEffortOrInitialPrompt"
+  },
+  {
+    "pattern": "^The custom command is too long for the terminal$",
+    "key": "server.theCustomCommandIsTooLongForTheTerminal"
+  },
+  {
+    "pattern": "^Unknown or disabled agent preset$",
+    "key": "server.unknownOrDisabledAgentPreset"
+  },
+  {
+    "pattern": "^Agent launch options are unavailable$",
+    "key": "server.agentLaunchOptionsAreUnavailable"
+  },
+  {
+    "pattern": "^Unread launch options prevent applying the selected settings$",
+    "key": "server.unreadLaunchOptionsPreventApplyingTheSelectedSettings"
+  },
+  {
+    "pattern": "^Launch options already supply a prompt or select a non-interactive launch$",
+    "key": "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch"
+  },
+  {
+    "pattern": "^Agent launch command is unavailable$",
+    "key": "server.agentLaunchCommandIsUnavailable"
+  },
+  {
+    "pattern": "^Conversation name registry unavailable$",
+    "key": "server.conversationNameRegistryUnavailable"
+  },
+  {
+    "pattern": "^New session incarnation could not be verified$",
+    "key": "server.newSessionIncarnationUnverified"
+  },
+  {
+    "pattern": "^Review the session title in an updated Mesh page before approving$",
+    "key": "server.reviewSessionTitle"
+  }
+]
