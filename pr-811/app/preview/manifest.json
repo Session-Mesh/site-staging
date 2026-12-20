@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "dfefc79c95363c72d73ba240cd46010ae17b8ac9",
+  "source_commit": "330dd0c4ed7727bd7b982a54bfd687fe7ea2b103",
   "files": [
     {
       "path": "app/callback.html",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "fb41107c5cda781795b0c782d1b2b99d6a3a8f72b5f655aa86df9272e1a98152"
+      "sha256": "78b128eb15877b79d96fc6c6242e9c045e38190f774a8652c068cf22265f1883"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "1112e1a71f0755a9adbf8534c7618b51f071e5fb6a4a240ded665420884bea53"
+      "sha256": "4fa1aeadbcc4246b49639b3ed63901f055261c0e31315081c56eeb24a4068804"
     },
     {
       "path": "static/i18n/languages.json",
