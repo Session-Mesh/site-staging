@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "1996af51c3daba92ce063c3cbc2c85fd26a8871e",
+  "source_commit": "05456b8b86a1793802bb511df636ed689b4650f6",
   "files": [
     {
       "path": "app/callback.html",
