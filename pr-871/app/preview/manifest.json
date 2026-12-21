@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "c281791c431a77afbb6e7db60b09d5dd0a027967",
+  "source_commit": "6cb5e5a3e0df055b1eb2d2e91d3be7a3c3318ff1",
   "files": [
     {
       "path": "app/callback.html",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "f49ee29993f6bbebdbd3b9459f9fd333a92882d41f14ed15b620f2cb18841389"
+      "sha256": "b07ccebf012cb094ffaf70278a0eca50db784ce4884b200952b099408cfd1a23"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "285fb024611f9e2babf93ca658ebed3575d87f2e811e81b9625df1de2c409084"
+      "sha256": "fc2ddd6f4690263ffb3cb150149447aa0e13e772d8dacea399cc7df0f8bc31ba"
     },
     {
       "path": "static/i18n/languages.json",
@@ -88,7 +88,7 @@
     },
     {
       "path": "static/i18n/server-messages.json",
-      "sha256": "9a7aaf82707a61a2cb07703d96c77a0ac02b301bdf2f52ea2a5b81adc23552cf"
+      "sha256": "6d53d90216487f25456e986a8d317e16f958c5239d1401174c92ac966c0f251b"
     },
     {
       "path": "static/icons/icon-192.png",
