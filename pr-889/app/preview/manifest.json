@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "7a405ad4bb295bf09770444aadf16e7878769fdf",
+  "source_commit": "753181af75f2a11a7b904168118a28944879e0eb",
   "files": [
     {
       "path": "app/callback.html",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "e0931723d59499011b270dd2e22eda612e92e84521bf7768904ca257f8f08a3d"
+      "sha256": "3203392022613912a73ebc9c083621ebbf670b49e5c5d1ab083abe54c136ed8c"
     },
     {
       "path": "static/backend-account-panel.css",
