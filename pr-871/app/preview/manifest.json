@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_commit": "8940e7e627ce22ff213026bc88721081d6f9fad9",
+  "source_commit": "c281791c431a77afbb6e7db60b09d5dd0a027967",
   "files": [
     {
       "path": "app/callback.html",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "602113cc404fe84df09f1da945f9b46d57983f2a446f0b0ba9156ee653ea20a8"
+      "sha256": "930dd156524e1bd5ade73c43363a33723f7941daa24e653a50c0236744afa6ff"
     },
     {
       "path": "static/session-activity.js",
