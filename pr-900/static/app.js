@@ -4170,7 +4170,7 @@ async function describeWeb(target, base, opts = {}) {
   const bases = Array.isArray(base) ? base : base ? [base] : [];
   const { path, line } = splitLine(target);
   const r = await requestLocal("/api/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: path, base: bases[0], bases }) });
-  if (!r.ok) { flash(serverText(await r.text())); return null; }
+  if (!r.ok) { flash(serverText(await r.text()) || t("transport.documentFailed")); return null; }
   const d = await r.json();
   const id = `web:${d.target}`;
   // a re-signed document keeps what the page learned about it: whether it is watched, and where it was scrolled
@@ -4190,15 +4190,32 @@ async function describeWeb(target, base, opts = {}) {
 // web pane, a new column, or the rightmost other pane.
 function placeWeb(w, anchor) {
   const same = panes.find((q) => q.id === w.id);
-  if (same) return same;
+  const requested = documentMode() === "request";
+  const shared = requested && (narrow() || workspaceGroups.length >= MAX_PANES);
+  let p = panes.find((q) => isAdjacentPane(q.id));
+  const newColumn = !anchor && !p && workspaceGroups.length < MAX_PANES && !narrow();
+  if (requested || same || newColumn) {
+    const keep = active;
+    if (same) {
+      if (requested) same.group.select(same, narrow() || same.group === keep?.group);
+      return same;
+    }
+    if (shared) {
+      // Keep the terminal mounted while its channel serves the new tab.
+      const origin = anchor || keep;
+      if (origin) return origin.conn ? addTab(origin.group, null, narrow() || origin.group === keep?.group) : origin;
+    } else if (newColumn) {
+      p = addPane();
+      setActive(keep);
+    } else if (requested) {
+      const target = anchor ? placeNextTo(anchor) : p;
+      if (target && target.group.selected !== target)
+        target.group.select(target, target.group === keep?.group);
+      if (target) return target;
+    }
+  }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
   if (anchor) return placeNextTo(anchor);
-  let p = panes.find((q) => isAdjacentPane(q.id));
-  if (!p && workspaceGroups.length < MAX_PANES && !narrow()) {
-    const keep = active;
-    p = addPane();
-    setActive(keep);
-  }
   return p || [...panes].reverse().find((q) => q !== active) || active;
 }
 
@@ -5003,13 +5020,14 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
-function addTab(group, id = null) {
+/** @param {WorkspaceGroup | null | undefined} group */
+function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
   panes.push(p);
   group.add(p);
   layout();
-  group.select(p);
+  group.select(p, activate);
   saveLayout();
   if (id && (find(id) || isHist(id))) p.show(id);
   return p;
@@ -10022,7 +10040,7 @@ async function uploadFiles(files, record) {
           batch.finish(index, { error: t("upload.httpError", { status: response.status, message: serverText(await response.text()) }) });
         } else {
           const body = await response.json();
-          batch.finish(index, typeof body?.path === "string" && body.path
+          batch.finish(index, body?.committed === true ? { committed: true } : typeof body?.path === "string" && body.path
             ? { path: body.path } : { error: t("upload.noPath") });
         }
       } catch (error) { batch.finish(index, { error: t("upload.failed", { message: error?.message || error }) }); }
@@ -11023,6 +11041,7 @@ function renderComposeUpload(record) {
   for (const item of record.batch.items) {
     const li = document.createElement("li");
     const status = item.status === "uploaded" ? t("upload.item.stored", { path: item.path })
+      : item.status === "stored" ? t("upload.savedWithoutPath")
       : item.status === "error" ? t("upload.item.failed", { error: item.error })
         : item.status === "skipped" ? t("upload.item.skipped") : t("upload.item.waiting");
     li.textContent = t("upload.item.line", { name: item.name, status });
