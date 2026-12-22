@@ -12,7 +12,7 @@
 <title>Session Mesh</title>
 <link rel="icon" href="../assets/favicon.svg">
 <!-- PWA manifest omitted on the static site. -->
-<meta name="client-version" content="__CLIENT_VERSION__">
+<meta name="client-version" content="5deb1497e0c4">
 <meta name="theme-color" content="#11151c">
 <script src="../static/themes.js"></script>
 <link rel="apple-touch-icon" href="../static/icons/icon-192.png?v=6f13fb609ae0fc2c">
@@ -269,6 +269,7 @@
             <ul class="p-provenance-links" hidden></ul>
           </div>
         </details>
+        <details class="p-tools" hidden><summary data-i18n="artifacts.tools">Tools</summary><div class="p-tools-body"></div></details>
         <button type="button" class="btn ghost sm p-questions" data-act="questions" hidden><span aria-hidden="true">?</span><span class="p-questions-count" aria-hidden="true"></span></button>
         <button type="button" class="btn ghost sm p-primary" data-act="compose" title="Mailbox: messages between agents for this session" aria-label="Open the mailbox of this session" data-i18n-title="pane.mailboxTitle" data-i18n-aria-label="pane.mailboxAria"><span data-i18n="pane.mailbox">Mailbox</span><span class="mail-badge" hidden><span class="mail-badge-count" aria-hidden="true"></span><span class="sr-only" role="status"></span></span></button>
         <button type="button" class="btn ghost sm p-primary" data-act="board" title="Open the whiteboard alongside" aria-label="Open the whiteboard alongside" data-i18n-title="pane.boardOpen" data-i18n-aria-label="pane.boardOpen" data-i18n="pane.board">Whiteboard</button>
@@ -332,6 +333,7 @@
   <form method="dialog">
     <h2 id="session-request-title" data-i18n="paneActions.sessionRequest.title">Request from an agent</h2>
     <p id="session-request-description" class="session-request-description"></p>
+    <dl id="session-request-fields" hidden tabindex="0" data-i18n-aria-label="paneActions.sessionRequest.details"></dl>
     <div class="agent-mail-consent-actions">
       <button class="btn ghost" value="later" data-i18n="paneActions.sessionRequest.later">Later</button>
       <button class="btn danger" value="no" data-i18n="paneActions.sessionRequest.refuse">No</button>
@@ -510,7 +512,27 @@
     <button type="button" class="btn ghost" data-close-dialog data-i18n="common.close">Close</button>
   </div>
   <p class="mute config-notice" data-i18n="config.notice">Some values can be changed here, others are read-only. No token, key or file content is ever shown here.</p>
+  <button id="btn-forge-watch-credentials" type="button" class="btn ghost" aria-haspopup="dialog" hidden data-i18n="forgeRenew.title">Forge watch credentials</button>
   <div id="config-body"></div>
+</dialog>
+
+<dialog id="dlg-forge-watch-credentials" aria-labelledby="forge-watch-credentials-title">
+  <div class="mailbox-head">
+    <h2 id="forge-watch-credentials-title" data-i18n="forgeRenew.title">Forge watch credentials</h2>
+    <button id="forge-watch-credentials-close" type="button" class="btn ghost" data-i18n="common.close">Close</button>
+  </div>
+  <p id="forge-watch-credentials-status" class="mute" role="status"></p>
+  <div id="forge-watch-credentials-body"></div>
+  <form id="forge-watch-github-form" hidden autocomplete="off">
+    <p class="mute" data-i18n="forgeRenew.githubHint">Sign in to GitHub with the same account as the existing token, then select the repositories to watch.</p>
+    <a class="btn" href="https://github.com/settings/personal-access-tokens/new?name=Session%20Mesh%20forge%20watch&amp;expires_in=90&amp;pull_requests=read&amp;actions=read" target="_blank" rel="noopener noreferrer" data-i18n="forgeRenew.githubCreate">Create a GitHub token</a>
+    <label for="forge-watch-github-token" data-i18n="forgeRenew.githubToken">New token</label>
+    <input id="forge-watch-github-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" required>
+    <div class="row">
+      <button type="submit" class="btn" data-i18n="forgeRenew.githubSave">Save token</button>
+      <button id="forge-watch-github-cancel" type="button" class="btn ghost" data-i18n="common.cancel">Cancel</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="dlg-palette" class="palette-editor" aria-labelledby="palette-title">
@@ -568,8 +590,8 @@
 
 <script src="../static/vendor/xterm.min.js"></script>
 <script src="../static/vendor/addon-fit.min.js"></script>
-<script src="../static/i18n.js?v=__CLIENT_VERSION__"></script>
-<script src="../static/config-fallback.js?v=__CLIENT_VERSION__"></script>
+<script src="../static/i18n.js?v=5deb1497e0c4"></script>
+<script src="../static/config-fallback.js?v=5deb1497e0c4"></script>
 <script src="../static/folder-state.js"></script>
 <script src="../static/history-state.js"></script>
 <script src="../static/session-activity.js"></script>

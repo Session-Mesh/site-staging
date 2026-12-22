@@ -28,6 +28,10 @@
     "key": "server.switchForegroundUnavailable"
   },
   {
+    "pattern": "^Foreground became idle before interruption$",
+    "key": "server.switchForegroundIdle"
+  },
+  {
     "pattern": "^Foreground process changed$",
     "key": "server.switchForegroundChanged"
   },
@@ -396,8 +400,32 @@
     "key": "server.accountProfileOpencodeExecutable"
   },
   {
-    "pattern": "^A prepared launch without the selected account context is refused$",
-    "key": "server.accountProfileLaunchUnbound"
+    "pattern": "^Launch preparation already consumed$",
+    "key": "server.launchPreparationConsumed"
+  },
+  {
+    "pattern": "^Conflicting launch preparations; nothing was started$",
+    "key": "server.launchPreparationConflict"
+  },
+  {
+    "pattern": "^Launch preparation context changed; nothing was started$",
+    "key": "server.launchPreparationContextChanged"
+  },
+  {
+    "pattern": "^Launch preparation environment changed; nothing was started$",
+    "key": "server.launchPreparationEnvironmentChanged"
+  },
+  {
+    "pattern": "^Client executable inspection unavailable$",
+    "key": "server.clientExecutableInspectionUnavailable"
+  },
+  {
+    "pattern": "^Prepared resume runtime unsupported$",
+    "key": "server.clientResumeRuntimeUnsupported"
+  },
+  {
+    "pattern": "^Client resume declaration mismatch$",
+    "key": "server.clientResumeDeclarationMismatch"
   },
   {
     "pattern": "^Native profile switching is not qualified$",
@@ -836,6 +864,50 @@
     "key": "server.actionFailed"
   },
   {
+    "pattern": "^Invalid restart selection$",
+    "key": "server.restartInvalidSelection"
+  },
+  {
+    "pattern": "^The session changed; nothing was stopped$",
+    "key": "server.restartSessionChanged"
+  },
+  {
+    "pattern": "^The foreground conversation changed; nothing was stopped$",
+    "key": "server.restartAgentChanged"
+  },
+  {
+    "pattern": "^The agent's launch context changed; nothing was stopped$",
+    "key": "server.restartLaunchChanged"
+  },
+  {
+    "pattern": "^An exact foreground conversation is required to restart$",
+    "key": "server.restartConversationRequired"
+  },
+  {
+    "pattern": "^The resumed agent could not be verified\\. Check the terminal\\. If the agent has exited, close the empty terminal and recover the conversation from History\\.$",
+    "key": "server.restartUnconfirmed"
+  },
+  {
+    "pattern": "^This session cannot restart its agent in place$",
+    "key": "server.restartInPlaceUnavailable"
+  },
+  {
+    "pattern": "^A restart is already in progress for this session$",
+    "key": "server.restartAlreadyPending"
+  },
+  {
+    "pattern": "^The saved launch command could not be identified$",
+    "key": "server.restartUnknownLauncher"
+  },
+  {
+    "pattern": "^Restart cannot preserve the launch option (?<option>[a-zA-Z0-9-]+)$",
+    "key": "server.restartDroppedSetting"
+  },
+  {
+    "pattern": "^The conversation is unavailable in the current account; nothing was stopped$",
+    "key": "server.restartConversationUnavailable"
+  },
+  {
     "pattern": "^Execution result unknown after restart$",
     "key": "server.actionResultUnknown"
   },
@@ -900,8 +972,24 @@
     "key": "server.restoreInProgress"
   },
   {
+    "pattern": "^A page restore is in progress for this offer: repeat the page restore, or discard the offer$",
+    "key": "server.pageRestoreInProgress"
+  },
+  {
+    "pattern": "^The session exists; repeat the same request to complete$",
+    "key": "server.restoreCompletionPending"
+  },
+  {
     "pattern": "^A restore of this offer was sent a moment ago and its outcome is unknown: the session may still appear\\. Wait a little, then look at the sessions again$",
     "key": "server.restoreOfferHeld"
+  },
+  {
+    "pattern": "^Nothing was created \\(the restore intent could not be recorded\\): repeat the same request; if it answers restore-interrupted, discard the offer$",
+    "key": "artifacts.restoreIntentUnavailable"
+  },
+  {
+    "pattern": "^Artifact transfer completion unverified\\. Repeat the restore to finish this session\\.$",
+    "key": "artifacts.transferPending"
   },
   {
     "pattern": "^Whiteboard storage unavailable: nothing was restored and the offer is kept\\. Try again once the whiteboard storage works$",
@@ -914,6 +1002,22 @@
   {
     "pattern": "^agent mail not transferred \\(kept for the old identity\\)$",
     "key": "server.mailNotTransferred"
+  },
+  {
+    "pattern": "^forge watches not transferred \\(kept for the old identity\\)$",
+    "key": "server.forgeWatchNotTransferred"
+  },
+  {
+    "pattern": "^The conversation cannot be resumed and may have forge watches\\. The restore offer and watches are kept; restore the conversation or discard the offer\\. You can open a separate shell\\.$",
+    "key": "server.restoreWatchNeedsConversation"
+  },
+  {
+    "pattern": "^Restore storage is unreadable; the offer is kept\\. Try again after repairing the storage\\.$",
+    "key": "server.restoreStorageUnreadable"
+  },
+  {
+    "pattern": "^forge watches and agent mail not transferred \\(kept for the old identity\\)$",
+    "key": "server.forgeWatchAndMailNotTransferred"
   },
   {
     "pattern": "^mail expired: agent mail is kept 24 hours after the loss; none was found for this session$",
@@ -1270,5 +1374,89 @@
   {
     "pattern": "^Source stop unconfirmed; inspect before another action$",
     "key": "server.switchSourceStopUnconfirmed"
+  },
+  {
+    "pattern": "^Invalid session list folder$",
+    "key": "server.invalidSessionListFolder"
+  },
+  {
+    "pattern": "^Invalid native startup arguments$",
+    "key": "server.invalidNativeStartupArguments"
+  },
+  {
+    "pattern": "^Native startup command is too long$",
+    "key": "server.nativeStartupCommandIsTooLong"
+  },
+  {
+    "pattern": "^Invalid request fields$",
+    "key": "server.invalidRequestFields"
+  },
+  {
+    "pattern": "^Review the session request details in an updated Mesh page before approving$",
+    "key": "server.reviewTheSessionRequestDetailsInAnUpdatedMeshPageBeforeApproving"
+  },
+  {
+    "pattern": "^Working directory must be an absolute path$",
+    "key": "server.workingDirectoryMustBeAnAbsolutePath"
+  },
+  {
+    "pattern": "^Working directory is missing or inaccessible$",
+    "key": "server.workingDirectoryIsMissingOrInaccessible"
+  },
+  {
+    "pattern": "^Unsupported reasoning effort$",
+    "key": "server.unsupportedReasoningEffort"
+  },
+  {
+    "pattern": "^Initial prompt is ambiguous with a CLI command$",
+    "key": "server.initialPromptIsAmbiguousWithACliCommand"
+  },
+  {
+    "pattern": "^A custom command cannot select a backend account, model, effort or initial prompt$",
+    "key": "server.aCustomCommandCannotSelectABackendAccountModelEffortOrInitialPrompt"
+  },
+  {
+    "pattern": "^The custom command is too long for the terminal$",
+    "key": "server.theCustomCommandIsTooLongForTheTerminal"
+  },
+  {
+    "pattern": "^Unknown or disabled agent preset$",
+    "key": "server.unknownOrDisabledAgentPreset"
+  },
+  {
+    "pattern": "^Agent launch options are unavailable$",
+    "key": "server.agentLaunchOptionsAreUnavailable"
+  },
+  {
+    "pattern": "^Unread launch options prevent applying the selected settings$",
+    "key": "server.unreadLaunchOptionsPreventApplyingTheSelectedSettings"
+  },
+  {
+    "pattern": "^Launch options already supply a prompt or select a non-interactive launch$",
+    "key": "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch"
+  },
+  {
+    "pattern": "^Agent launch command is unavailable$",
+    "key": "server.agentLaunchCommandIsUnavailable"
+  },
+  {
+    "pattern": "^Conversation name registry unavailable$",
+    "key": "server.conversationNameRegistryUnavailable"
+  },
+  {
+    "pattern": "^New session incarnation could not be verified$",
+    "key": "server.newSessionIncarnationUnverified"
+  },
+  {
+    "pattern": "^Review the session title in an updated Mesh page before approving$",
+    "key": "server.reviewSessionTitle"
+  },
+  {
+    "pattern": "^Review the session list folder in an updated Mesh page before approving$",
+    "key": "server.reviewSessionListFolder"
+  },
+  {
+    "pattern": "^Session list folder no longer exists: (?<folder>.+)$",
+    "key": "server.sessionListFolderGone"
   }
 ]

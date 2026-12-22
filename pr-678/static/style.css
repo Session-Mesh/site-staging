@@ -440,6 +440,13 @@ dialog input:focus { outline: none; border-color: var(--accent); }
 .pane-head .p-actions .p-questions[hidden] { display: none; }
 .p-questions-count { margin-inline-start: 3px; }
 
+/* Keep the direct Tools entry reachable when the compact actions run out of room. */
+.pane-head:has(.p-tools:not([hidden])) { flex-wrap: wrap; }
+.pane-head:has(.p-tools:not([hidden])) .p-identity { flex-basis: 0; }
+.pane-head:has(.p-tools:not([hidden])) .p-actions {
+  max-width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto;
+}
+
 /* ---------------- phone */
 @media (max-width: 760px) {
   /* An edge drag inside the active document must not navigate the enclosing tab. */
@@ -750,12 +757,18 @@ dialog.update-notes .update-notes-title { margin: 0 0 4px; font-size: 17px; over
 #cap-rec { display: flex; align-items: center; gap: 8px; color: var(--danger); font-size: 15px; font-variant-numeric: tabular-nums; }
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: pulse 1.4s infinite; }
 #attach-actions { flex-wrap: wrap; }
-.p-provenance summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.p-provenance-body { position: absolute; z-index: 7; right: 0; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .p-provenance-automatic { font-size: 0.9em; }
 .p-provenance-stop, .p-provenance-resume { margin-top: 4px; }
 .p-provenance-stopped { font-size: 0.9em; }
 .p-provenance-error { display: block; margin-top: 4px; color: var(--danger); }
+.p-provenance summary, .p-tools summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.p-provenance-body, .p-tools-body { position: absolute; z-index: 7; right: 0; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.p-tools-body {
+  max-height: min(14rem, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
 .contextual-diff-panel { padding: 16px; min-width: 0; overflow-wrap: anywhere; }
 .contextual-diff-panel h2 { font-size: 16px; }
 .contextual-diff-panel p { font-size: 12px; color: var(--muted, #aaa); }
@@ -865,6 +878,10 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 .account-invitation-guide li { display: flex; align-items: flex-start; gap: 9px; min-width: 0; color: var(--fg); font-size: 13px; line-height: 1.45; counter-increment: account-step; }
 .account-invitation-guide li::before { content: counter(account-step); display: grid; place-items: center; flex: none; width: 21px; height: 21px; border: 1px solid var(--line); border-radius: 50%; color: var(--accent); font-size: 11px; }
 @media (max-width: 600px) { .account-invitation-guide ol { grid-template-columns: minmax(0, 1fr); } }
+#account-remote-discovery { overflow-wrap: anywhere; }
+#account-remote-discovery .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#account-remote-discovery textarea { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; }
+#account-remote-discovery code { display: block; margin: 8px 0; }
 #account-remote-discovery ul { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 #account-remote-discovery .account-runner-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
 #account-remote-discovery .account-runner-filter[hidden], #account-remote-discovery li[hidden] { display: none; }
@@ -873,14 +890,21 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 #account-remote-discovery li span { min-width: 0; }
 #account-remote-discovery .account-runner-registration { display: block; color: var(--mute); font-size: 11px; margin-top: 3px; }
 #account-remote-discovery li button { flex: none; }
-#account-remote-discovery dialog.account-runner-session-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(80vh, 640px); overflow: auto; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-#account-remote-discovery dialog.account-runner-session-dialog::backdrop { background: rgb(0 0 0 / 55%); }
-#account-remote-discovery .account-runner-session-dialog h2 { margin: 0 0 8px; font-size: 18px; }
-#account-remote-discovery .account-runner-session-dialog p { color: var(--mute); margin: 0 0 14px; }
-#account-remote-discovery .account-runner-session-dialog ul { max-height: 48vh; overflow: auto; }
-#account-remote-discovery .account-runner-session-dialog li { display: block; }
-#account-remote-discovery .account-runner-session-dialog li button { width: 100%; text-align: left; overflow-wrap: anywhere; }
-#account-remote-discovery .account-runner-session-dialog > button { margin-top: 12px; }
+.account-runner-session-menu { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 8px; touch-action: pan-y; overflow-wrap: anywhere; }
+#side:has(#list[hidden]) .account-runner-session-menu, body:is(.accounting,.projecting,.managing,.exploring,.flowing) .account-runner-session-menu { display: none; }
+body.public-account-auth-enabled .account-runner-session-menu + #list { display: none; }
+.account-runner-session-menu details[open] { position: static; }
+.account-runner-session-menu details { position: sticky; top: 0; background: var(--panel); }
+.account-runner-session-menu summary::before { content: "▸"; }
+.account-runner-session-menu details[open] summary::before { content: "▾"; }
+.account-runner-session-menu p, .account-runner-session-created { color: var(--mute); font-size: 12px; }
+.account-runner-session-menu ul { list-style: none; padding: 0; margin: 4px 0; }
+.account-runner-session-menu li.group { overflow-wrap: anywhere; cursor: default; }
+.account-runner-session-menu li[hidden] { display: none; }
+.account-runner-session-menu .item .name { white-space: normal; overflow-wrap: anywhere; }
+.account-runner-session-menu .item .meta { display: block; white-space: normal; }
+.account-runner-session-menu .item:disabled { cursor: default; }
+.account-runner-session-menu .item.sel .dot { background: var(--accent); }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
 .remote-runner-pane { min-width: 0; margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
@@ -1677,7 +1701,38 @@ body.accounting #btn-new { display: none !important; }
   border-radius: 0.75rem;
   padding: 1.25rem;
 }
+.public-runner-pairing video { display: block; width: 100%; max-height: 32dvh; object-fit: contain; }
 .public-runner-pairing::backdrop { background: rgb(0 0 0 / 0.65); }
 .public-runner-pairing textarea { box-sizing: border-box; display: block; width: 100%; margin: 0.75rem 0; }
 .public-runner-pairing button { margin: 0.5rem 0.5rem 0 0; }
 .public-runner-pin { overflow-wrap: anywhere; font-family: monospace; }
+
+#btn-forge-watch-credentials { align-self: flex-start; margin-bottom: 12px; }
+#dlg-forge-watch-credentials { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); box-sizing: border-box; overflow: auto; }
+.forge-credential { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.forge-credential h3 { margin: 0 0 8px; font-size: 15px; }
+.forge-credential p { margin: 8px 0; }
+.forge-credential p:empty, #forge-watch-credentials-status:empty { margin: 0; }
+#forge-watch-github-form:not([hidden]) { display: grid; justify-items: start; gap: 8px; }
+#forge-watch-github-token { width: min(100%, 320px); box-sizing: border-box; }
+#session-request-fields { max-height: 45dvh; overflow: auto; }
+#session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Session capability references are never embedded or prefetched. */
+.detail:has(> .session-artifacts) { padding: 0; overflow: hidden; }
+.session-artifacts {
+  box-sizing: border-box;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.session-artifacts:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.session-artifacts li { margin-block: 1rem; overflow-wrap: anywhere; }
+.session-project-tools { width: min(42rem, 90vw); max-height: 85vh; overflow: auto; overflow-wrap: anywhere; }
+.session-project-tools select { display: block; max-width: 100%; margin-block: 1rem; min-height: 44px; }
+.session-project-tools button, .project-session-tools button { min-height: 44px; margin: .25rem; }
+.project-session-tools { padding: 1rem; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.project-session-tools summary { min-height: 44px; cursor: pointer; }

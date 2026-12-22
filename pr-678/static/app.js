@@ -31,7 +31,7 @@ function requireLocalMesh() {
 function requestLocal(...args) {
   requireLocalMesh();
   if (args[0] === "/api/logout" || args[0] === "/api/logout-all") {
-    meshPageFinal = true; dictation?.dispose();
+    meshPageFinal = true; closeForgeCredentials(); dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.cancel();
   }
   return meshContext.transport.request(...args);
@@ -101,8 +101,6 @@ let localClientsState = null;
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const touch = matchMedia("(hover: none)").matches;
-// The agents whose idle state the server can observe (server.IDLE_OBSERVABLE): only they are offered "when idle".
-const IDLE_OBSERVABLE_AGENTS = new Set(["claude", "codex", "opencode"]);
 const SWIPE_ROWS = 1.5;   // rows of finger travel per wheel notch (phones)
 const SWIPE_QUEUE = 96;   // enough for a fast phone drag; bounded to avoid a long runaway scroll
 const ALT_RETURN_NOTCHES = 96;   // bounded: alternate-screen TUI scroll positions are not exposed by xterm
@@ -140,6 +138,8 @@ const store = {
 };
 
 let data = { mesh: [], external: [], home: "" };
+const ClientPresentation = MeshPaneActions.clientPresentation;
+let clientCatalogue = null;
 // The session list's progressive loading (static/sessions-progress.ts). Until the server's first
 // answer, `data` holds the sessions this device knew at its last listing, marked provisional.
 const Progress = globalThis.MeshSessionsProgress;
@@ -249,7 +249,8 @@ function savedSessionLabel(s) {
 }
 function defaultSessionLabel(s) {
   const a = s.agent;
-  return (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
+  if (s.kind === "mesh") return ClientPresentation.sessionTitle({name: s.name, label: a?.title || a?.name});
+  return (a && (a.title || a.name)) || short(s.cwd).split("/").pop() || "~";
 }
 function label(s) {
   return savedSessionLabel(s) || defaultSessionLabel(s);
@@ -284,6 +285,10 @@ const demos = new Map();
 const portfolioDiffs = new Map();  // ephemeral pane id -> frozen issuer binding and snapshot
 let nextContextualDiff = 0;
 const isContextualDiffPane = (id) => id?.startsWith("context-diff:");
+const artifactPanes = new Map();
+const isArtifactPane = (id) => id?.startsWith("session-artifacts:");
+const artifactSession = ({ name, created }) =>
+  data.mesh.find((row) => row.name === name && row.created === created && !row.provisional);
 // Per-page state only: the server keeps references, but opening a board never
 // acknowledges anything remotely or changes what another browser sees.
 const boardSignalVersions = new Map();
@@ -293,58 +298,38 @@ let boardSignalBaseline = false;
 const isWebPane = (id) => id?.startsWith("web:");
 const isBoardPane = (id) => id?.startsWith("board:");
 const isDemoPane = (id) => id?.startsWith("demo:");
-const isAdjacentPane = (id) => isWebPane(id) || isBoardPane(id) || isDemoPane(id) || isContextualDiffPane(id);
-const find = (id) => (isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebPane(id) ? webs.get(id) : isBoardPane(id) ? boards.get(id) : isDemoPane(id) ? demos.get(id)
+const isAdjacentPane = (id) => isWebPane(id) || isBoardPane(id) || isDemoPane(id) || isContextualDiffPane(id) || isArtifactPane(id);
+const find = (id) => (isArtifactPane(id) ? artifactPanes.get(id) : isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebPane(id) ? webs.get(id) : isBoardPane(id) ? boards.get(id) : isDemoPane(id) ? demos.get(id)
   : data.mesh.find((s) => s.id === id) || data.external.find((s) => s.id === id));
 // ``known_agent`` is launch provenance, not proof that the process still
 // exists: the login shell deliberately remains after an agent exits. An agent
 // may also run in the background while the shell owns PTY input. Only a live,
-// foreground discovered Codex process may receive agent-specific input.
-const isCodexTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "codex" && session.agent?.foreground === true;
-
-const isPiTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "pi" && session.agent?.foreground === true;
-
-// OpenCode draws on the alternate screen with mouse reporting, like Pi's fullscreen mode, and a replay
-// cut at 2 MiB loses those modes the same way: it gets the same explicit recovery.
-const isOpenCodeTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "opencode" && session.agent?.foreground === true;
-// Antigravity (agy) may draw on the alternate screen with mouse reporting in its full-screen rendering
-// mode (its setting "altScreenMode"), and then needs the same recovery after a cut replay.
-const isAgyTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "agy" && session.agent?.foreground === true;
-// Copilot CLI too: alternate screen, mouse tracking (any), SGR encoding and bracketed paste.
-const isCopilotTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "copilot" && session.agent?.foreground === true;
-const hasFullscreenScrollRecovery = (session) => isPiTerminal(session) || isOpenCodeTerminal(session)
-  || isCopilotTerminal(session)
-  || isAgyTerminal(session);
-const FULLSCREEN_SCROLL_TEXT = {
-  pi: { menu: "menu.restorePiScroll", mobile: "mobile.piScroll", replaced: "terminal.piReplaced",
-    restored: "terminal.piScrollRestored" },
-  opencode: { menu: "menu.restoreOpenCodeScroll", mobile: "mobile.openCodeScroll",
-    replaced: "terminal.openCodeReplaced", restored: "terminal.openCodeScrollRestored" },
-  copilot: { menu: "menu.restoreCopilotScroll", mobile: "mobile.copilotScroll",
-    replaced: "terminal.copilotReplaced", restored: "terminal.copilotScrollRestored" },
-  agy: { menu: "menu.restoreAgyScroll", mobile: "mobile.agyScroll", replaced: "terminal.agyReplaced",
-    restored: "terminal.agyScrollRestored" },
+// foreground discovered client selects specialized recovery; newline keeps its existing type-only selection.
+const clientRecovery = (session) => ClientPresentation.recovery(clientCatalogue, session);
+const hasRawScrollRecovery = (session) => clientRecovery(session)?.operation === "raw-scrollback-on";
+const hasFullscreenScrollRecovery = (session) => clientRecovery(session)?.operation === "fullscreen-mouse";
+const fullscreenScrollText = (session) => {
+  const recovery = ClientPresentation.policy(clientCatalogue, session)?.recovery;
+  return recovery?.operation === "fullscreen-mouse" ? recovery.text : null;
 };
-const fullscreenScrollText = (session) => FULLSCREEN_SCROLL_TEXT[session?.agent?.type] || FULLSCREEN_SCROLL_TEXT.pi;
-
 function syncMobileRawScrollAction() {
   const button = $("#mobile-raw-scrollback");
   if (!button) return;
   const session = active?.id && find(active.id);
-  button.hidden = !isCodexTerminal(session);
+  button.hidden = !hasRawScrollRecovery(session);
+  const raw = clientRecovery(session);
+  if (raw?.operation === "raw-scrollback-on") {
+    button.setAttribute("data-i18n", raw.text.mobile);
+    button.textContent = t(raw.text.mobile);
+  }
+
   const pi = $("#mobile-pi-scroll");
   if (pi) {
     pi.hidden = !hasFullscreenScrollRecovery(session);
     // The key is also written as data-i18n: a language change re-applies the page's keys and would
     // otherwise put the Pi label back on an OpenCode or Antigravity terminal.
-    const key = fullscreenScrollText(session).mobile;
-    pi.setAttribute("data-i18n", key);
-    pi.textContent = t(key);
+    const key = fullscreenScrollText(session)?.mobile;
+    if (key) { pi.setAttribute("data-i18n", key); pi.textContent = t(key); }
   }
 }
 
@@ -432,7 +417,7 @@ function clearBoardModified(sessionId) {
   for (const pane of panes) pane.header();
 }
 // a past conversation: "h:<agent>:<id>" (strict: it also comes from URLs and saved layouts)
-const isHist = (id) => typeof id === "string" && /^h:(claude|codex|pi):[0-9A-Za-z][0-9A-Za-z-]{7,63}$/.test(id);
+const isHist = (id) => ClientPresentation.historyAddress(id) !== null;
 
 let flashTimer;
 function flash(msg, ms = 1600) {
@@ -886,6 +871,7 @@ function sessionInfoRows(body) {
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
       const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
+      if (MeshPaneActions.validForgeWatchAccount(row.account)) entry.account = row.account;
       // Forge watch rows only: the grant that "Stop watching" revokes, or that "Resume watching"
       // resumes on a stopped row (never both), and whether it was approved automatically. Other
       // connectors never set them.
@@ -1594,8 +1580,19 @@ class Pane {
     const key = `${c.name}\0${c.created}`;
     // A dropped uncertain frame may have reached the native input queue.
     // Do not send H(false) merely because the local copy was dropped.
-    this.inputAcks.delete(key);
-    this.inputLeases.delete(key);
+    const previous = this.inputAcks.get(key);
+    if (previous?.lease?.dirty) {
+      // Keep the uncertain lease addressable until a later listing proves its
+      // incarnation obsolete. The new attachment gets a distinct actor and lease.
+      const retained = `${key}\0${previous.id}`;
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+      this.inputAcks.set(retained, previous);
+      this.inputLeases.set(retained, previous.lease);
+    } else {
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+    }
     this.attach(c.name);
     return true;
   }
@@ -1982,7 +1979,7 @@ class Pane {
     const text = fullscreenScrollText(session);
     if (!Number.isFinite(created) || created <= 0 || !hasFullscreenScrollRecovery(session) || !c || c.closed
         || session.created !== created || c.created !== created) {
-      flash(t(text.replaced));
+      flash(t(text?.replaced || "paneActions.identity.state.unavailable"));
       return;
     }
     c.piFullscreenScroll = true;
@@ -1995,9 +1992,9 @@ class Pane {
   // It is a user-triggered recovery action, never input emitted during attach
   // or while handling a touch gesture.
   enableCodexRawScrollback() {
-    if (!isCodexTerminal(this.id && find(this.id))) return;
+    if (!hasRawScrollRecovery(this.id && find(this.id))) return;
     this.send("/raw on\r", true);
-    flash(t("terminal.codexRawRequested"));
+    flash(t(clientRecovery(this.id && find(this.id)).text.restored));
   }
   // Once per socket open: the host replays only the last 2 MiB, so a long conversation can
   // leave blank or partial rows; a real size change makes the program repaint its screen.
@@ -2168,11 +2165,13 @@ class Pane {
     const c = this.conn;
     if (!c || c.closed || this.id !== c.name || active !== this) return false;
     c.focusRequested = true;
+    c.focusRevision = meshCacheFocusRevision;
     return this.applySelectedTerminalFocus(c);
   }
   applySelectedTerminalFocus(c) {
     if (!c?.focusRequested) return false;
-    if (c.closed || this.conn !== c || this.id !== c.name || active !== this) {
+    if (c.closed || this.conn !== c || this.id !== c.name || active !== this
+        || c.focusRevision !== meshCacheFocusRevision) {
       c.focusRequested = false;
       return false;
     }
@@ -2283,7 +2282,7 @@ class Pane {
 
   // Newline without submitting. Each TUI reads a different sequence:
   // claude takes Meta+Enter (ESC CR), codex takes Ctrl+J (LF).
-  newlineSeq() { return find(this.id)?.agent?.type === "codex" ? "\n" : "\x1b\r"; }
+  newlineSeq() { return ClientPresentation.newline(clientCatalogue, find(this.id)); }
 
   async copySelection() {
     const sel = this.term.getSelection() || this.mobileSelection;
@@ -2886,8 +2885,13 @@ class Pane {
   }
 
   // ---- what the pane shows
-  invalidateActionView() {
+  invalidateActionView(nextId = null) {
     this.clearSessionInfo();
+    if (this.artifactsPanel) {
+      this.artifactsPanel.dispose();
+      this.artifactsPanel = null;
+      if (nextId !== this.id) artifactPanes.delete(this.id);
+    }
     if (isContextualDiffPane(this.id)) {
       portfolioDiffs.get(this.id)?.lifetime.dispose();
       portfolioDiffs.delete(this.id);
@@ -2907,7 +2911,7 @@ class Pane {
     const frame = $(".web", this.el);
     const src = documentFrameSource(s);
     if (force || this.id !== id || this.actionKind !== s.kind
-        || (src !== null && frame.dataset.src !== src)) this.invalidateActionView();
+        || (src !== null && frame.dataset.src !== src)) this.invalidateActionView(id);
     this.actionKind = s.kind;
     if (this.id !== id) leaveSeen(this.id);
     if (this.id !== id && !opts.fromBack) this.remember(id);
@@ -2954,6 +2958,18 @@ class Pane {
       this.termEl.hidden = true;
       $(".detail", this.el).hidden = false;
       renderContextualDiff(this, s);
+    } else if (s.kind === "session-artifacts") {
+      this.detach();
+      this.termEl.hidden = true;
+      const host = $(".detail", this.el);
+      host.hidden = false;
+      if (!this.artifactsPanel) {
+        this.artifactsPanel = MeshPaneActions.createSessionArtifactsPanel({
+          host, session: s.session, translate: t, request: requestLocal,
+          current: () => this.id === s.id && localMeshEffectsAllowed() && !!artifactSession(s.session),
+        });
+        void this.artifactsPanel.reload();
+      }
     } else if (s.kind === "mesh") {
       $(".detail", this.el).hidden = true;
       if (this.conn?.name !== id) this.attach(id, opts);
@@ -3045,7 +3061,7 @@ class Pane {
     const box = $(".detail", this.el);
     box.hidden = false;
     if (this.hist?.key !== id) {
-      const request = this.hist = { key: id, d: hist.by.get(id) || null };
+      const request = this.hist = { key: id, summary: hist.by.get(id) || null, d: null };
       box.innerHTML = `<div class="card hist"><p class="mute">${esc(t("hist.loading"))}</p></div>`;
       this.header();
       saveLayout();
@@ -3126,17 +3142,19 @@ class Pane {
     const isBoard = s?.kind === "board";
     const isDemo = s?.kind === "demo";
     const isContext = s?.kind === "contextual-diff";
-    const h = !s && this.hist?.d;
+    const isArtifacts = s?.kind === "session-artifacts";
+    const h = !s && (this.hist?.d || this.hist?.summary);
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
     this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
-    const title = s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
+    const title = isArtifacts ? t("pane.title.artifacts", { session: s.sessionLabel })
+      : s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
     this.panelIdentity = MeshPaneActions.identityPresentation({
-      kind: isBoard ? "board" : isDemo ? "demo" : isWeb ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
+      kind: isBoard ? "board" : isDemo ? "demo" : isWeb || isArtifacts ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
       title,
       origin: !localMeshEffectsAllowed() ? "unknown"
-        : (isWeb || mesh || isBoard || isDemo || h || isContext) ? "local" : "unknown",
-      sessionLabel: isContext ? s.binding.name : (isBoard || isDemo) ? (find(s.session) ? label(find(s.session)) : null) : mesh && s ? label(s) : null,
-      readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo,
+        : (isWeb || mesh || isBoard || isDemo || h || isContext || isArtifacts) ? "local" : "unknown",
+      sessionLabel: isArtifacts ? s.sessionLabel : isContext ? s.binding.name : (isBoard || isDemo) ? (find(s.session) ? label(find(s.session)) : null) : mesh && s ? label(s) : null,
+      readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo || isArtifacts,
       load: (!s && !h) || ((isBoard || isDemo) && !find(s.session)) ? "unavailable" : isWeb || isBoard || isDemo ? this.identityLoad || "unknown" : "unknown",
     });
     const identityBody = $(".p-provenance-identity", this.el);
@@ -3155,6 +3173,38 @@ class Pane {
       });
       name.append(copy); identityBody.append(name);
     }
+    const tools = $(".p-tools", this.el);
+    tools.hidden = !(mesh && s && !s.provisional && Number.isFinite(s.created) && localMeshEffectsAllowed());
+    const toolsBody = $(".p-tools-body", this.el);
+    const toolsIdentity = tools.hidden ? "" : JSON.stringify([s.name, s.created]);
+    if (tools.dataset.identity !== toolsIdentity) {
+      tools.dataset.identity = toolsIdentity;
+      toolsBody.replaceChildren();
+    }
+    if (!tools.hidden && !toolsBody.childElementCount) {
+      const artifacts = document.createElement("button");
+      artifacts.type = "button"; artifacts.textContent = t("artifacts.title");
+      artifacts.addEventListener("click", () => {
+        if (artifactSession(s)?.id !== this.id) return;
+        tools.open = false;
+        openSessionArtifacts(s);
+      });
+      toolsBody.append(artifacts);
+      const attach = document.createElement("button");
+      attach.type = "button"; attach.textContent = t("artifacts.projectTitle");
+      attach.addEventListener("click", () => MeshPaneActions.openSessionProjectAttachment({
+        document, request: requestLocal, name: s.name, created: s.created, translate: t,
+        openArtifacts: openSessionArtifacts,
+        current: () => localMeshEffectsAllowed() && find(this.id)?.kind === "mesh"
+          && find(this.id)?.name === s.name && find(this.id)?.created === s.created,
+      }));
+      toolsBody.append(attach);
+    }
+    tools.onkeydown = (event) => {
+      if (event.key === "Escape" && tools.open) {
+        event.stopPropagation(); tools.open = false; $("summary", tools).focus();
+      }
+    };
     this.paneHeader.update({
       name: title,
       cwd: s ? short((isWeb || isBoard || isDemo) ? s.target : s.cwd) : h ? t("pane.historyCwd", { cwd: short(h.cwd) }) : "",
@@ -3181,13 +3231,14 @@ class Pane {
     if (!badge.hasAttribute("aria-expanded")) badge.setAttribute("aria-expanded", "false");
     if (waitingForOpenCode) badge.title = switchLabel;
     // Only a session launched as a messaging agent has a mailbox; a plain shell does not.
-    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
+    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(clientCatalogue, s);
     $('[data-act="compose"]', this.el).disabled = !localMeshEffectsAllowed();
     this.renderMailboxBadge(mesh && s ? s : null);
     this.renderQuestionsButton(mesh && s && localMeshEffectsAllowed() ? s : null);
     $('[data-act="board"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed();
-    // External/history/empty retain direct local close; Mesh/documents use Plus.
+    // Artifact, external, history and empty panes close directly; terminals, web, boards and demos use Plus.
     $('[data-act="close"]', this.el).hidden = panes.length < 2 || mesh || isWeb || isBoard || isDemo;
+    this.artifactsPanel?.revalidate();
     const webBack = isWeb && this.nextWebBack();
     const frameBack = isWeb && this.frameHistoryDepth > 0;
     const back = this.back && find(this.back);
@@ -3238,7 +3289,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
+    const entries = rows.map(({label, url, tooltip, account, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3246,16 +3297,29 @@ class Pane {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       item.append(link);
+      const descriptions = [];
       if (tooltip) {
         const description = document.createElement("span");
         description.id = `pane-link-description-${++sessionInfoDescriptionId}`;
         description.className = "sr-only";
         description.textContent = tooltip;
         link.title = tooltip;
-        link.setAttribute("aria-describedby", description.id);
+        descriptions.push(description.id);
         item.append(description);
       }
-      if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      if (account) {
+        const note = document.createElement("span");
+        note.id = `pane-link-description-${++sessionInfoDescriptionId}`;
+        note.className = "mute";
+        note.textContent = t("pane.forgeWatchAccount", {account});
+        item.append(" ", note);
+        descriptions.push(note.id);
+        link.dataset.account = account;
+      }
+      if (descriptions.length) link.setAttribute("aria-describedby", descriptions.join(" "));
+      if (focused && focused.href === url && focused.textContent === label
+          && focused.dataset.account === account) nextFocus = link;
+      const actionLabel = account ? t("pane.forgeWatchWithAccount", {label, account}) : label;
       if (automatic) {
         const note = document.createElement("span");
         note.className = "mute p-provenance-automatic";
@@ -3280,8 +3344,8 @@ class Pane {
         stop.className = "btn sm danger p-provenance-stop";
         stop.dataset.revoke = revoke;
         stop.textContent = t("pane.forgeWatchStop");
-        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label}));
-        stop.addEventListener("click", () => { void this.stopWatching(stop, item, label, revoke); });
+        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label: actionLabel}));
+        stop.addEventListener("click", () => { void this.stopWatching(stop, item, actionLabel, revoke); });
         item.append(" ", stop);
         if (focused?.dataset?.revoke === revoke) nextFocus = stop;
       }
@@ -3293,12 +3357,12 @@ class Pane {
         button.type = "button";
         button.className = "btn sm p-provenance-resume";
         button.textContent = t("pane.forgeWatchResume");
-        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
+        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label: actionLabel}));
         button.disabled = restartPending === true;
         if (resume) {
           button.dataset.resume = resume;
           button.addEventListener("click", () => {
-            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"), account);
           });
           if (focused?.dataset?.resume === resume) nextFocus = button;
         }
@@ -3319,16 +3383,17 @@ class Pane {
     await this.forgeWatchAction(button, item, grant, "revoke", t("pane.forgeWatchStopFailed"));
   }
 
-  // Post `{}` to a grant's revoke or resume route. Info reloads on success, and on 404 (stopped or
-  // resumed elsewhere, which the reload shows); an error line stays under the row otherwise.
-  async forgeWatchAction(button, item, grant, action, failure) {
+  // Post to the grant's route, echoing the account for a named resume. Info reloads on success
+  // or on 404 (stopped or resumed elsewhere); other errors stay under the row.
+  async forgeWatchAction(button, item, grant, action, failure, account) {
     if (button.disabled) return;
     button.disabled = true;
     item.querySelector(".p-provenance-error")?.remove();
     let ok = false;
     try {
       const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/${action}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(account === undefined ? {} : {account}),
       });
       ok = response.ok || response.status === 404;
     } catch { ok = false; }
@@ -3590,7 +3655,7 @@ class Pane {
       initializing: true, cacheRestore: opts.cacheRestore === true,
       waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
-      focusRequested: opts.focusTerminal === true, draining: true };
+      focusRequested: opts.focusTerminal === true, focusRevision: meshCacheFocusRevision, draining: true };
     this.conn = c;
     // The old draft belongs to the previous connection; re-evaluate it only
     // after the new incarnation is known, including a legacy/no-ACK terminal.
@@ -3939,9 +4004,9 @@ class Pane {
           : s.pending ? `<button class="btn primary" disabled>${esc(t("detail.pendingButton"))}</button>
                          <button class="btn ghost" data-adopt="cancel">${esc(t("common.cancel"))}</button>
                          <div class="hint">${esc(t("detail.pendingHint"))}</div>`
-          : `${IDLE_OBSERVABLE_AGENTS.has(a.type) ? `<button class="btn primary" data-adopt="when-idle">${esc(t("detail.whenIdle"))}</button>` : ""}
+          : `${ClientPresentation.idleObservable(clientCatalogue, a.type) ? `<button class="btn primary" data-adopt="when-idle">${esc(t("detail.whenIdle"))}</button>` : ""}
              <button class="btn" data-adopt="resume">${esc(t("detail.resumeNow"))}</button>
-             <div class="hint">${!IDLE_OBSERVABLE_AGENTS.has(a.type) ? esc(t(a.type === "pi" ? "detail.piHint" : "detail.noIdleHint")) : `<b>${esc(t("detail.whenIdleHintLead"))}</b> ${esc(t("detail.whenIdleHintRest"))}`}
+             <div class="hint">${!ClientPresentation.idleObservable(clientCatalogue, a.type) ? esc(t("detail.noIdleHint")) : `<b>${esc(t("detail.whenIdleHintLead"))}</b> ${esc(t("detail.whenIdleHintRest"))}`}
              <br><b>${esc(t("detail.nowHintLead"))}</b> ${esc(t("detail.nowHintRest"))}</div>`}
       </div>
     </div>`;
@@ -4105,7 +4170,7 @@ async function describeWeb(target, base, opts = {}) {
   const bases = Array.isArray(base) ? base : base ? [base] : [];
   const { path, line } = splitLine(target);
   const r = await requestLocal("/api/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: path, base: bases[0], bases }) });
-  if (!r.ok) { flash(serverText(await r.text())); return null; }
+  if (!r.ok) { flash(serverText(await r.text()) || t("transport.documentFailed")); return null; }
   const d = await r.json();
   const id = `web:${d.target}`;
   // a re-signed document keeps what the page learned about it: whether it is watched, and where it was scrolled
@@ -4125,15 +4190,32 @@ async function describeWeb(target, base, opts = {}) {
 // web pane, a new column, or the rightmost other pane.
 function placeWeb(w, anchor) {
   const same = panes.find((q) => q.id === w.id);
-  if (same) return same;
+  const requested = documentMode() === "request";
+  const shared = requested && (narrow() || workspaceGroups.length >= MAX_PANES);
+  let p = panes.find((q) => isAdjacentPane(q.id));
+  const newColumn = !anchor && !p && workspaceGroups.length < MAX_PANES && !narrow();
+  if (requested || same || newColumn) {
+    const keep = active;
+    if (same) {
+      if (requested) same.group.select(same, narrow() || same.group === keep?.group);
+      return same;
+    }
+    if (shared) {
+      // Keep the terminal mounted while its channel serves the new tab.
+      const origin = anchor || keep;
+      if (origin) return origin.conn ? addTab(origin.group, null, narrow() || origin.group === keep?.group) : origin;
+    } else if (newColumn) {
+      p = addPane();
+      setActive(keep);
+    } else if (requested) {
+      const target = anchor ? placeNextTo(anchor) : p;
+      if (target && target.group.selected !== target)
+        target.group.select(target, target.group === keep?.group);
+      if (target) return target;
+    }
+  }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
   if (anchor) return placeNextTo(anchor);
-  let p = panes.find((q) => isAdjacentPane(q.id));
-  if (!p && workspaceGroups.length < MAX_PANES && !narrow()) {
-    const keep = active;
-    p = addPane();
-    setActive(keep);
-  }
   return p || [...panes].reverse().find((q) => q !== active) || active;
 }
 
@@ -4181,6 +4263,51 @@ function openBoard(sessionId = active?.id) {
   pane.show(board.id, true);
   if (narrow()) setActive(pane);
   else active?.focus();
+}
+
+// Use the workspace's columns and tabs, retaining the live terminal at every width.
+function openSessionArtifacts(reference) {
+  if (localActionUnavailable()) return;
+  const session = artifactSession(reference);
+  if (!session) return flash(t("artifacts.stale"));
+  if (projecting) setProjects(false);
+  const scope = { name: session.name, created: session.created };
+  const id = `session-artifacts:${JSON.stringify([scope.name, scope.created])}`;
+  let pane = panes.find((p) => p.id === id);
+  let anchor = panes.find((p) => p.id === session.id);
+  if (!anchor) {
+    if (pane) {
+      const column = workspaceGroups.indexOf(pane.group);
+      const adjacent = workspaceGroups[column - 1] ?? workspaceGroups[column + 1];
+      anchor = workspaceGroups.length < MAX_PANES
+        ? addPane(null, panes.indexOf(pane.group.tabs[0]))
+        : addTab(adjacent);
+    } else {
+      anchor = panes.find((p) => !p.id && !p.layoutTarget) ??
+        (active ? addTab(active.group) : addPane(null));
+    }
+    if (!anchor) return flash(t("pane.noneAvailable"));
+    anchor.show(session.id);
+  }
+  if (anchor.group !== pane?.group) anchor.group.select(anchor, false);
+  if (pane) {
+    if (pane.artifactsPanel) void pane.artifactsPanel.reload();
+    else pane.show(id);
+  } else {
+    const column = workspaceGroups.indexOf(anchor.group);
+    const next = workspaceGroups[column + 1];
+    if (workspaceGroups.length < MAX_PANES) {
+      pane = addPane(null, next ? panes.indexOf(next.tabs[0]) : panes.length);
+    } else {
+      const adjacent = next ?? workspaceGroups[column - 1];
+      pane = addTab(adjacent ?? anchor.group);
+    }
+    if (!pane) return flash(t("pane.noneAvailable"));
+    artifactPanes.set(id, { id, kind: "session-artifacts", session: scope, sessionId: session.id, sessionLabel: label(session) });
+    pane.show(id);
+  }
+  setActive(pane, true);
+  pane.artifactsPanel?.root.focus({ preventScroll: true });
 }
 
 const demoCatalogUrl = (session) => `/api/demo-scene/${encodeURIComponent(session.name)}/catalog?created=${encodeURIComponent(session.created)}`;
@@ -4767,6 +4894,7 @@ function updateKeys() {
 
 function paneKind(p) {
   if (isContextualDiffPane(p.id)) return "contextual-diff";
+  if (isArtifactPane(p.id)) return "session-artifacts";
   if (isDemoPane(p.id)) return "demo";
   if (isBoardPane(p.id)) return "board";
   if (isHist(p.id)) return "diff";
@@ -4776,10 +4904,13 @@ function paneKind(p) {
 
 // The displayed name of a pane kind (paneKind itself is a stored identifier).
 const PANE_KIND_KEYS = {
-  "contextual-diff": "pane.kind.contextualDiff", demo: "pane.kind.demo", board: "pane.kind.board",
+  "session-artifacts": "artifacts.title", "contextual-diff": "pane.kind.contextualDiff", demo: "pane.kind.demo", board: "pane.kind.board",
   diff: "pane.kind.diff", document: "pane.kind.document", terminal: "pane.kind.terminal",
 };
 function paneKindLabel(p) { return t(PANE_KIND_KEYS[paneKind(p)]); }
+function paneTabName(p) {
+  return artifactPanes.get(p.id)?.sessionLabel || $(".p-name", p.el).textContent;
+}
 
 class WorkspaceGroup {
   constructor() {
@@ -4830,8 +4961,8 @@ class WorkspaceGroup {
       b.setAttribute("aria-selected", String(p === this.selected));
       b.setAttribute("aria-controls", panelId);
       b.tabIndex = p === this.selected ? 0 : -1;
-      b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newPane") });
-      b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newShort") });
+      b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: paneTabName(p) || t("pane.newPane") });
+      b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: paneTabName(p) || t("pane.newShort") });
       p.el.setAttribute("aria-label", b.textContent);
       b.addEventListener("click", () => this.select(p));
       b.addEventListener("keydown", (e) => {
@@ -4889,13 +5020,14 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
-function addTab(group, id = null) {
+/** @param {WorkspaceGroup | null | undefined} group */
+function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
   panes.push(p);
   group.add(p);
   layout();
-  group.select(p);
+  group.select(p, activate);
   saveLayout();
   if (id && (find(id) || isHist(id))) p.show(id);
   return p;
@@ -4978,9 +5110,10 @@ function paneMenuActions(pane) {
   const session = pane.id && find(pane.id);
   return MeshPaneActions.availableActions({
     kind: pane.actionKind, multiple: panes.length > 1,
-    rawCodex: isCodexTerminal(session), fileWeb: session?.kind === "web" && session.type === "file",
+    rawCodex: hasRawScrollRecovery(session), fileWeb: session?.kind === "web" && session.type === "file",
     watching: !!session?.watch,
-  });
+  }).map(action => action.id === "raw"
+    ? { ...action, label: t(clientRecovery(session).text.menu) } : action);
 }
 
 function observePaneActions(pane) {
@@ -5148,16 +5281,18 @@ matchMedia("(max-width: 760px)").addEventListener("change", () => {
 
 function saveLayout() {
   if (restoringWorkspace) return;
-  const ephemeral = (id) => isContextualDiffPane(id) || isDemoPane(id);
+  const ephemeral = (id) => isContextualDiffPane(id) || isDemoPane(id) || isArtifactPane(id);
   const retainedBack = (p) => ephemeral(p.back) ? undefined : p.back || undefined;
   const descriptor = (p) => {
+    if (isArtifactPane(p.id)) return null;
     if (p.layoutTarget) return { id: p.layoutTarget, kind: p.layoutType || "terminal" };
     if (!ephemeral(p.id)) return { id: p.id, kind: paneKind(p), back: retainedBack(p) };
     // A phone diff temporarily replaces its terminal view. Reload restores that
     // prior view, never the ephemeral diff id, capability, binding or text.
     return p.back && find(p.back) ? { id: p.back, kind: paneKind({ id: p.back }) } : { id: null, kind: "terminal" };
   };
-  const v1 = { active: ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null, columns: workspaceGroups.map((g) => ({
+  const artifactSource = artifactPanes.get(active?.id)?.sessionId;
+  const v1 = { active: artifactSource ?? (ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null), columns: workspaceGroups.map((g) => ({
     grow: parseFloat(g.el.style.flexGrow || 1), active: Math.max(0, g.tabs.filter((p) => descriptor(p)).indexOf(g.selected)),
     tabs: g.tabs.map(descriptor).filter(Boolean),
   })).filter((g) => g.tabs.length) };
@@ -5283,10 +5418,9 @@ $("#keys").addEventListener("click", (e) => {
 // the live session's or the History entry's in the page's memory, else the id; the pin is guessed when the
 // live session running it has a guessed id, or when it was pinned as guessed in this page. A pin stored with
 // more is read and rewritten as {agent, id}; locally, a pin stored without a label is shown with its id.
-const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
-const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
-  return Boolean(p) && typeof p.id === "string" && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id)
+  return Boolean(p) && typeof p.agent === "string" && typeof p.id === "string"
+    && ClientPresentation.historyAddress(`h:${p.agent}:${p.id}`) !== null
     && (!persistsInBrowser() || (p.label === undefined || typeof p.label === "string" && p.label.length <= 256)
       && (p.guessed === undefined || p.guessed === true))
     && (p.scope === undefined || p.scope === "shared" || p.scope === "device");
@@ -5296,7 +5430,8 @@ const pinsGuessed = new Set();
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
   const a = s?.agent, id = a?.session_id;
-  return typeof id === "string" && PIN_HISTORY_AGENTS.includes(a.type) && PIN_ID.test(id)
+  return typeof id === "string" && ClientPresentation.historySupported(clientCatalogue, a.type)
+    && ClientPresentation.historyAddress(`h:${a.type}:${id}`) !== null
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
@@ -5622,7 +5757,7 @@ function setPinScope(agent, id, scope) {
 function addPin(agent, id, label, guessed = false, scope = "shared") {
   if (localActionUnavailable()) return;
   const pin = {agent, id, label: String(label || id).slice(0, 256), ...(guessed ? {guessed: true} : {})};
-  if (!validPin(pin)) return;
+  if (!validPin(pin) || !ClientPresentation.historySupported(clientCatalogue, agent)) return;
   return queuePinAction(async () => {
     if (findPin(agent, id)) return;
     if (scope === "device" || !persistsInBrowser()) {
@@ -5705,7 +5840,7 @@ function pinnedHtml(query) {
         <div class="pin-actions">
           <button type="button" class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button>
           ${persistsInBrowser() ? `<button type="button" class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-pressed="${scope === "shared"}" aria-label="${esc(t("pins.shareAcrossDevices", { label: shownLabel }))}" title="${esc(changeLabel)}">
-            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/></svg></span>
+            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9M3 3v6h6"/><path d="M4 13a8 8 0 0 0 14 5l3-3M21 21v-6h-6"/></svg></span>
           </button>` : ""}
         </div>
       </div>`;
@@ -5716,7 +5851,7 @@ function pinnedHtml(query) {
 const shortAccountLabel = (value) => [...String(value)].slice(0, 24).join("");
 const accountLabel = (s) => (typeof s?.account === "string" && s.account ? [...String(s.account_label || s.account)].slice(0, 24).join("")
   : (s?.account == null || s.account === "") && s?.kind === "mesh"
-    && ["claude", "codex"].includes(s.agent?.type || s.known_agent) ? t("list.accountDefault") : "");
+    && ClientPresentation.defaultAccount(clientCatalogue, s) ? t("list.accountDefault") : "");
 const accountTitle = (s, shown) => s?.account ? t("list.accountTitle", { label: shown }) : t("list.accountDefaultTitle");
 // Keep the colors of active aliases; returning aliases reuse their saved color
 // when it is free. The registry is browser-local and scoped to this Mesh.
@@ -5803,7 +5938,7 @@ function syncAccountBadges(skipHeld = false) {
 }
 
 function sessionLocation(s) {
-  return s.kind === "mesh" ? `${s.name} · ${short(s.cwd)}` : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
+  return s.kind === "mesh" ? ClientPresentation.sessionLocation({name: s.name, directory: short(s.cwd)}) : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
 }
 
 function sessionStatusHtml(s, st) {
@@ -5838,8 +5973,7 @@ function itemHtml(s, opts = {}) {
   const row = `<button class="item ${here ? "sel" : shown ? "shown" : ""}${s.folder ? " in-folder" : ""}${mine ? ` ${st}` : ""}${rowSt === "ready" ? "" : ` row-${rowSt}`}" data-id="${esc(s.id)}"${opts.todo ? "" : drag}>
     <div class="top"><span class="dot ${rowSt === "ready" ? st : "pending"}" aria-hidden="true"></span><span class="name">${esc(label(s))}</span>${accountBadgeHtml(s)}${changed ? `<span class="board-badge" aria-label="${esc(t("list.boardModified"))}" title="${esc(t("list.boardModified"))}"></span>` : ""}${readers ? `<span class="tag local-readers" role="img" aria-label="${esc(readersLabel)}" title="${esc(readersLabel)}">\u{1F441} ${readers}</span>` : ""}${s.pending ? `<span class="tag" title="${esc(t("list.pendingRestart"))}">⏳</span>` : ""}${s.wake_unconfirmed === true ? `<span class="tag wake-unconfirmed" role="img" aria-label="${esc(t("list.wakeUnconfirmed"))}" title="${esc(t("list.wakeUnconfirmed"))}">✉?</span>` : ""}${questionBadgeHtml(s)}${tag}<span class="ago">${esc(ago(lastSeen(s)))}</span></div>
     <div class="meta">${rowBadge}${stText}${esc(where)} ${voiceBadge}</div>
-    ${s.notice === "opencode-unsupported" ? `<div class="last">${esc(t("list.opencodeUnsupportedNotice"))}</div>` : ""}
-    ${s.notice === "opencode-unreadable" ? `<div class="last">${esc(t("list.opencodeUnreadableNotice"))}</div>` : ""}
+    ${typeof s.notice === "string" && s.notice ? `<div class="last">${esc(t(ClientPresentation.noticeMessage(clientCatalogue, s.notice) || "list.clientNoticeUnavailable"))}</div>` : ""}
     ${preview ? `<div class="last">${esc(preview)}</div>` : ""}
   </button>`;
   if (!Progress.RETRYABLE.has(rowSt)) return row;
@@ -6090,8 +6224,14 @@ function renderList(completedDrop = false) {
     return;
   }
   const q = $("#filter").value.trim().toLowerCase();
-  const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
+  const match = (s) => !q || ClientPresentation.sessionSearch({
+    label: label(s), name: s.name, directory: s.cwd, folder: s.folder,
+    agent: s.agent?.type || s.known_agent,
+  }, [s.aliases, s.cmd, s.known_agent, s.agent?.last, s.agent?.said].flat()).includes(q);
   const all = [...data.mesh, ...data.external];
+  const remoteCount = document.querySelectorAll(".account-runner-session-menu li button").length;
+  const sessionCount = document.body.classList.contains("public-account-auth-enabled") && remoteCount
+    ? remoteCount : all.length + remoteCount;
   const by = (st) => all.filter((s) => state(s) === st);
   const waiting = by("wait").sort((x, y) => (x.agent.since || 0) - (y.agent.since || 0));   // oldest wait first
   const unread = by("unread").sort((x, y) => lastSeen(y) - lastSeen(x));
@@ -6104,12 +6244,13 @@ function renderList(completedDrop = false) {
     mesh: shownMesh().filter(match), external: data.external.filter(match) };
   drawList();
   if (tab === "live") {
-    const parts = [t("list.foot.sessions", { n: all.length }), t("list.foot.active", { n: working.length })];
+    const parts = [t("list.foot.sessions", { n: sessionCount })];
+    if (!remoteCount) parts.push(t("list.foot.active", { n: working.length }));
     if (waiting.length) parts.push(t("list.foot.waiting", { n: waiting.length }));
     if (unread.length) parts.push(t("list.foot.unread", { n: unread.length }));
     $("#foot").textContent = parts.join(" · ");
   }
-  $("#n-live").textContent = all.length;
+  $("#n-live").textContent = sessionCount;
   showTodoCount(waiting.length + unread.length);
   if (pendingListRender && renderedActiveOrder !== null && activeOrder !== renderedActiveOrder) {
     const message = t("list.activeOrderUpdated");
@@ -6444,8 +6585,10 @@ function openSession(id, opts = {}) {
       there.cachedTerminalMoveBlockedId = null;
       there.attach(id, {focusTerminal: focus});
     }
-    if (isHist(id) && there.hist?.key !== id) there.showHist(id);
-    else if (focus) there.focusSelectedTerminal();
+    if (isHist(id)) {
+      if (there.hist?.key !== id) there.showHist(id);
+      else there.renderHist();   // cached details, current declared display offers; no new request
+    } else if (focus) there.focusSelectedTerminal();
     return;
   }
   // A restored workspace can have a pane but no selected pane yet. Sidebar
@@ -6541,7 +6684,7 @@ function openSession(id, opts = {}) {
 
 // ---- the menu of a session in the sidebar: right click, long press on a phone,
 // or the menu key / Shift+F10 on a focused item. A mesh session can be renamed,
-// filed in a folder, shown in a new column or closed; an outside one (not ours to
+// filed in a folder, shown in a new column, restarted or closed. An outside one (not ours to
 // rename, file or kill) can only be opened. History rows have no menu.
 let ctxMenu = null;   // { el, id } while open
 let swallowClick = false;   // the click that ends a long press must not open the session
@@ -6621,11 +6764,64 @@ function folderEntries(id) {
   ];
 }
 
+const restartingSessions = new Set();
+
+function restartSelection(session) {
+  const agent = session?.agent;
+  const identity = agent?.identity_source;
+  if (session?.kind !== "mesh" || !rowAuthoritative(session) || outputOnlyTerminal()
+      || session.restart_capable !== true
+      || agent?.foreground !== true || agent.provisional || !Array.isArray(agent.argv) || !agent.argv.length
+      || !Number.isInteger(agent.pid) || agent.pid <= 0
+      || typeof agent.session_id !== "string" || !agent.session_id
+      || identity === "history_cwd" || identity === "cwd_unique"
+      || (typeof identity === "string" && identity.startsWith("unique_"))
+      || !Number.isFinite(session.created)) return null;
+  return { id: session.name, created: session.created, conversation: agent.session_id, pid: agent.pid };
+}
+
+async function restartFromMenu(session, selection) {
+  const name = label(session);
+  if (restartingSessions.has(selection.id)) return;
+  if (!localMeshEffectsAllowed()
+      || JSON.stringify(restartSelection(find(session.id))) !== JSON.stringify(selection)) {
+    flash(t("restart.selectionChanged", { name }));
+    return;
+  }
+  if (!confirm(t("restart.confirm", { name }))) return;
+  restartingSessions.add(selection.id);
+  flash(t("restart.pending", { name }), 30000);
+  try {
+    const response = await requestLocal("/api/session-actions/operator/restart", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(selection),
+    });
+    if (response.status >= 500) {
+      flashLong(t("restart.unknown", { name }));
+      return;
+    }
+    if (!response.ok) {
+      flashLong(t("restart.failed", { name, reason: serverText(await response.text()) }));
+      return;
+    }
+    const outcome = await response.json();
+    if (outcome.state === "completed") flash(t("restart.done", { name }));
+    else if (outcome.state === "failed" && typeof outcome.result?.error === "string")
+      flashLong(t("restart.failed", { name, reason: serverText(outcome.result.error) }));
+    else flashLong(t("restart.unknown", { name }));
+  } catch {
+    flashLong(t("restart.unknown", { name }));
+  } finally {
+    restartingSessions.delete(selection.id);
+    void refresh();
+  }
+}
+
 function menuEntries(id) {
   const s = find(id);
   if (!localMeshEffectsAllowed()) return [];
   const pin = s?.kind === "mesh" ? pinIdentity(s) : null;
   const saved = pin && findPin(pin.agent, pin.id);
+  const restart = restartSelection(s);
   // A session not yet observed by the server is offered nothing that changes or ends it.
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return [
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
@@ -6645,6 +6841,8 @@ function menuEntries(id) {
       run: () => restorePiFullscreenScroll(id, s.created) }] : []),
     { label: t("menu.redraw"), run: () => redrawSession(id) },
     { label: t("menu.resetModes"), run: () => recoverTerminalModes(id) },
+    ...(restart && !restartingSessions.has(restart.id)
+      ? [{ label: t("menu.restartSession"), run: () => restartFromMenu(s, restart) }] : []),
     { label: t("menu.closeSession"), danger: true, run: () => closeSession(id) },
   ];
   if (s) return [
@@ -6825,7 +7023,9 @@ function reloadHolds() {
   for (const pane of panes) {
     const count = [...pane.inputAcks.values()].reduce((sum, entry) => sum + entry.input.pendingBytes, 0);
     if (count) add("input-ack", t("reload.hold.inputAck", { count }), pane);
-    if ([...pane.inputAcks.values()].some((entry) => entry.lease?.dirty))
+    // During replay a key can still be queued before the ACK actor sees it.
+    if (pane.conn?.queuedHumanInput?.length || pane.conn?.activeHumanInput || pane.conn?.flushingHumanInput ||
+        [...pane.inputAcks.values()].some((entry) => entry.lease?.dirty))
       add("input-draft", t("reload.hold.inputDraft"), pane);
     if (pane.recoveredComposeDraft?.text) add("input-draft", t("reload.hold.inputDraft"), pane.recoveredComposeDraft);
     if (pane.recoveredLineDrafts?.size) add("input-draft", t("reload.hold.inputDraft"), pane.recoveredLineDrafts);
@@ -6970,7 +7170,22 @@ const sessionRequestDialog = $("#dlg-session-request");
 const sessionRequestDescription = $("#session-request-description");
 const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], sessionRequestDialog, {
   blocked: () => document.querySelector("dialog:modal") !== null,
-  describe: (ask) => { sessionRequestDescription.textContent = ask.description; },
+  describe: (ask) => {
+    sessionRequestDescription.textContent = ask.description;
+    const list = $("#session-request-fields");
+    list.replaceChildren();
+    list.hidden = !ask.fields;
+    for (const [label, raw] of ask.fields || []) {
+      const term = document.createElement("dt");
+      term.textContent = t(label);
+      const item = document.createElement("dd");
+      const value = document.createElement("pre");
+      value.dir = "auto";
+      value.textContent = MeshPaneActions.sessionFieldText(raw);
+      item.append(value);
+      list.append(term, item);
+    }
+  },
 });
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
   // Only a page the owner can see claims a request; the others leave it pending for that page.
@@ -7002,18 +7217,40 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle, reviewedFolder) => {
     try {
-      const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
+      const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
+          ...(reviewedDetails ? { reviewed_details: true } : {}),
+          ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
+          ...(typeof reviewedFolder === "string" ? { reviewed_folder: reviewedFolder } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
+      let response = await decide();
+      let polls = 0;
+      while (response.status === 202 && approve && (typeof reviewedTitle === "string" || typeof reviewedFolder === "string")) {
+        await response.json().catch(() => null);
+        // The decision was accepted. Stop observing it without offering another launch.
+        if (polls >= 20) {
+          flash(t("paneActions.sessionRequest.launchPending"), 8000);
+          return "settled";
+        }
+        polls++;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await decide();
+      }
       if (response.ok) {
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
+        if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
+        if (typeof body?.request?.result?.folder_error === "string") flash(t("paneActions.sessionRequest.folderPlacementFailed", { folder: reviewedFolder ?? "" }), 8000);
+        // A folder that disappeared before the launch fails the request: say so rather than stay silent.
+        if (typeof reviewedFolder === "string" && body?.request?.state === "failed" && typeof body.request.result?.error === "string") {
+          flash(serverText(body.request.result.error), 8000);
+        }
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
@@ -7082,7 +7319,8 @@ document.addEventListener("click", event => {
 // The owner approval prompts: one dialog and one gate each, wired alike. `keys` names the
 // catalog keys of what became of a request (previousWithdrawn, previousAnsweredElsewhere,
 // withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
-function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision}) {
+function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision,
+  decisionBody = (answer) => ({decision: answer})}) {
   const prompt = createPrompt(dialog, {
     blocked: () => document.querySelector("dialog:modal") !== null,
     describe,
@@ -7098,11 +7336,11 @@ function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, 
     choose: prompt.choose,
     withdraw: prompt.withdraw,
     answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
-    decide: async (id, answer) => {
+    decide: async (id, answer, request) => {
       try {
         const response = await requestLocal(decision(id), {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision: answer }),
+          body: JSON.stringify(decisionBody(answer, request)),
         });
         return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
       } catch { return "retry"; }
@@ -7138,6 +7376,8 @@ const forgeWatchRequestGate = ownerApproval({
     forgeWatchRequestDescription.textContent = MeshPaneActions.describeForgeWatchRequest(request, t);
   },
   decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
+  decisionBody: (decision, {account}) =>
+    decision === "yes" && account !== undefined ? {decision, account} : {decision},
 });
 let forgeWatchAutoApprove = false;
 const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
@@ -7273,6 +7513,209 @@ function pollLocalClients(now = false) {
 setInterval(() => { if (localClientsPanel.isOpen) pollLocalClients(true); }, 1000);
 $("#btn-local-clients").addEventListener("click", () => localClientsPanel.open());
 
+const forgeCredentialsPath = "/api/forge-watch/credentials";
+const forgeCredentialsDialog = $("#dlg-forge-watch-credentials");
+const forgeCredentialsEntry = $("#btn-forge-watch-credentials");
+const forgeCredentialsBody = $("#forge-watch-credentials-body");
+const forgeCredentialsStatus = $("#forge-watch-credentials-status");
+const forgeGithubForm = $("#forge-watch-github-form");
+const forgeGithubToken = $("#forge-watch-github-token");
+const forgeCredentialResults = new Map();
+const forgeRejectedCredentialRevisions = new Map();
+const forgeCredentialsNeedingRecovery = new Map();
+let forgeCredentialsView = 0;
+const forgeRenewErrors = new Map([
+  ["invalid_fields", "forgeRenew.invalid"],
+  ["not_found", "forgeRenew.changed"],
+  ["credential_changed", "forgeRenew.changed"],
+  ["renewal_busy", "forgeRenew.busy"],
+  ["github_identity_unverified", "forgeRenew.githubIdentity"],
+  ["github_token_rejected", "forgeRenew.githubRejected"],
+  ["github_account_mismatch", "forgeRenew.githubMismatch"],
+  ["gitlab_shared_credential", "forgeRenew.gitlabShared"],
+  ["gitlab_rotation_rejected", "forgeRenew.gitlabRejected"],
+  ["gitlab_rotation_unknown", "forgeRenew.gitlabRecovery"],
+  ["gitlab_recovery_required", "forgeRenew.gitlabRecovery"],
+  ["gitlab_marker_cleanup_required", "forgeRenew.gitlabMarkerCleanup"],
+  ["credential_write_failed", "forgeRenew.writeFailed"],
+]);
+let forgeCredentialsRead = null, forgeRenewalPending = null, forgeGithubTarget = null;
+const forgeCredentialsAllowed = () => localMeshEffectsAllowed() && !meshPageFinal && meshContext.transport === localTransport;
+const forgeCredentialKey = ({host, account}) => JSON.stringify([host, account]);
+
+function clearForgeGithubForm() {
+  const target = forgeGithubTarget;
+  forgeGithubTarget = null;
+  forgeGithubToken.value = "";
+  forgeGithubForm.hidden = true;
+  forgeCredentialsDialog.append(forgeGithubForm);
+  target?.button.setAttribute("aria-expanded", "false");
+  return target;
+}
+function closeForgeCredentials() {
+  clearForgeGithubForm();
+  forgeCredentialsRead?.abort();
+  forgeCredentialsBody.replaceChildren();
+  if (forgeCredentialsDialog.open) forgeCredentialsDialog.close();
+}
+$("#forge-watch-credentials-close").addEventListener("click", closeForgeCredentials);
+forgeCredentialsDialog.addEventListener("cancel", closeForgeCredentials);
+forgeCredentialsDialog.addEventListener("close", () => { if (!forgeCredentialsDialog.open) closeForgeCredentials(); });
+$("#forge-watch-github-cancel").addEventListener("click", () => clearForgeGithubForm()?.button.focus());
+forgeGithubForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!forgeGithubTarget || !forgeCredentialsDialog.open || !forgeCredentialsAllowed() || forgeRenewalPending) return;
+  const token = forgeGithubToken.value.trim();
+  if (!token) { forgeGithubToken.value = ""; forgeGithubToken.focus(); return; }
+  const {credential} = clearForgeGithubForm();
+  void renewForgeCredential(credential, JSON.stringify({...credential, token}));
+});
+
+function renderForgeCredential(credential) {
+  const {host, account} = credential;
+  const github = host === "github.com";
+  const key = forgeCredentialKey(credential);
+  const title = document.createElement("h3");
+  const accountLabel = account === undefined ? t("forgeRenew.default") : t("forgeRenew.account", {account});
+  title.textContent = `${host} · ${accountLabel}`;
+  const row = document.createElement("section");
+  row.className = "forge-credential";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn";
+  button.dataset.forgeCredentialAction = key;
+  button.dataset.forgeCredentialRevision = credential.revision;
+  button.textContent = t(github ? "forgeRenew.githubReplace" : "forgeRenew.gitlabRotate");
+  button.setAttribute("aria-label", `${button.textContent} · ${title.textContent}`);
+  row.append(title);
+  if (github) {
+    button.setAttribute("aria-controls", forgeGithubForm.id);
+    button.setAttribute("aria-expanded", "false");
+  } else {
+    const warning = document.createElement("p");
+    warning.id = `forge-rotate-warning-${forgeCredentialsBody.childElementCount}`;
+    warning.className = "mute";
+    warning.textContent = t("forgeRenew.gitlabWarning");
+    button.setAttribute("aria-describedby", warning.id);
+    row.append(warning);
+  }
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.dataset.forgeCredentialStatus = key;
+  button.addEventListener("click", () => {
+    if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed() || button.disabled || forgeRenewalPending) return;
+    const previous = clearForgeGithubForm();
+    if (!github) { void renewForgeCredential(credential, JSON.stringify(credential)); return; }
+    if (previous?.button === button) return;
+    forgeGithubTarget = {credential, button};
+    row.append(forgeGithubForm);
+    button.setAttribute("aria-expanded", "true");
+    forgeGithubForm.hidden = false;
+    forgeGithubForm.querySelector("a").focus();
+  });
+  row.append(button, status);
+  forgeCredentialsBody.append(row);
+}
+function showForgeCredentialResults() {
+  for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
+    const key = button.dataset.forgeCredentialAction;
+    const rejection = forgeRejectedCredentialRevisions.get(key);
+    const rejected = rejection?.revision === button.dataset.forgeCredentialRevision;
+    const recovery = forgeCredentialsNeedingRecovery.get(key);
+    button.disabled = forgeRenewalPending !== null || recovery !== undefined || rejected;
+    const status = button.parentElement.querySelector("[data-forge-credential-status]");
+    const result = forgeRenewalPending === key ? "forgeRenew.saving"
+      : recovery ?? (rejected ? rejection.result : forgeCredentialResults.get(key));
+    const message = result ? t(result) : "";
+    if (status.textContent !== message) status.textContent = message;
+  }
+}
+async function loadForgeCredentials(renewed = false) {
+  const read = new AbortController();
+  forgeCredentialsRead?.abort();
+  forgeCredentialsRead = read;
+  const current = () => !read.signal.aborted && forgeCredentialsDialog.open && forgeCredentialsAllowed();
+  clearForgeGithubForm();
+  forgeCredentialsBody.replaceChildren();
+  forgeCredentialResults.clear();
+  forgeCredentialsStatus.textContent = t("forgeRenew.loading");
+  try {
+    const response = await requestLocal(forgeCredentialsPath, {
+      mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store", signal: read.signal,
+    });
+    const data = response.ok ? await response.json() : null;
+    if (!current()) return;
+    if (response.status !== 404 && !Array.isArray(data?.credentials)) throw new Error("forge-credentials");
+    const seen = new Set();
+    for (const item of data?.credentials || []) {
+      if (!item || (item.host !== "github.com" && item.host !== "gitlab.com")
+          || (item.account !== undefined && (typeof item.account !== "string" || item.account === ""))
+          || typeof item.revision !== "string" || item.revision === "") continue;
+      const credential = {host: item.host, ...(item.account !== undefined ? {account: item.account} : {}), revision: item.revision};
+      const key = forgeCredentialKey(credential);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const rejection = forgeRejectedCredentialRevisions.get(key);
+      if (rejection && rejection.revision !== credential.revision) forgeRejectedCredentialRevisions.delete(key);
+      renderForgeCredential(credential);
+    }
+    forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
+    showForgeCredentialResults();
+  } catch {
+    if (current()) {
+      const failure = t("forgeRenew.loadFailed");
+      forgeCredentialsStatus.textContent = renewed ? `${t("forgeRenew.saved")} ${failure}` : failure;
+    }
+  } finally {
+    if (forgeCredentialsRead === read) forgeCredentialsRead = null;
+  }
+}
+async function renewForgeCredential(credential, body) {
+  const view = forgeCredentialsView;
+  const key = forgeCredentialKey(credential);
+  forgeRenewalPending = key;
+  forgeCredentialsStatus.textContent = "";
+  showForgeCredentialResults();
+  const gitlab = credential.host === "gitlab.com";
+  const fallback = gitlab ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
+  let result = fallback;
+  try {
+    const request = requestLocal(`${forgeCredentialsPath}/renew`, {
+      method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
+      headers: {"Content-Type": "application/json"}, body,
+    });
+    body = null;
+    const response = await request;
+    const data = await response.json();
+    const error = data?.error;
+    if (response.ok && data?.ok === true) result = "forgeRenew.saved";
+    else if (error === "credential_durability_unknown") {
+      result = gitlab ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
+    } else if (typeof error === "string" && !error.startsWith(gitlab ? "github_" : "gitlab_")) {
+      result = forgeRenewErrors.get(error) ?? fallback;
+    }
+  } catch { /* The response might have been lost after the forge rotated the token. */ }
+  const rejected = result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
+  if (rejected) forgeRejectedCredentialRevisions.set(key, {revision: credential.revision, result});
+  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability"
+      || result === "forgeRenew.gitlabMarkerCleanup") {
+    forgeCredentialsNeedingRecovery.set(key, result);
+  }
+  forgeRenewalPending = null;
+  if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
+  if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);
+  else {
+    if (!rejected && view === forgeCredentialsView) forgeCredentialResults.set(key, result);
+    showForgeCredentialResults();
+  }
+}
+forgeCredentialsEntry.addEventListener("click", () => {
+  if (!forgeCredentialsAllowed() || !$("#dlg-config").open || forgeCredentialsDialog.open) return;
+  forgeCredentialsView++;
+  forgeCredentialsDialog.showModal();
+  void loadForgeCredentials();
+});
+
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
   t: (key, params) => {
@@ -7345,6 +7788,7 @@ $("#btn-config").addEventListener("click", async () => {
   clearTimeout(timer);
   if (attempt !== configOpenAttempt) return;
   if (!ready) flash($("#config-translation-unavailable").textContent, 8000);
+  forgeCredentialsEntry.hidden = !forgeCredentialsAllowed();
   configPanel.open();
 });
 
@@ -7479,8 +7923,30 @@ let remoteDiscoveryRead = null;
 const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
-  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
-whenTranslated(() => remoteRunnerDiscovery.retranslate());
+  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000, {
+    show() {
+      // The inventory arrived after the fingerprint check. Dismiss its non-modal receipt.
+      document.querySelector("dialog.public-runner-pairing[open]:not(:modal)")?.close();
+      $("#btn-sessions").click();
+      setTab("live");
+      // Let the originating Account click finish before opening the drawer.
+      if (narrow()) setTimeout(() => {
+        if (document.querySelector(".account-runner-session-menu") && !accounting) openMobileSessions();
+      }, 0);
+    },
+    recover() { setAccount(true); },
+    refresh() { return refresh(); },
+    open(target) {
+      const row = data.mesh.find(s => s.id === target.name && s.name === target.name && s.created === target.created);
+      if (!meshTransportOpen || meshStopped || !row || !rowAuthoritative(row)) return false;
+      $("#btn-sessions").click();
+      setTab("live");
+      openSession(row.id, { focus: false });
+      if (narrow()) closeMobileSessions(false);
+      return true;
+    },
+    finished(selected) { renderLists(); if (selected && narrow()) closeMobileSessions(false); }
+  });
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
   const key = event.detail?.key;
@@ -7489,10 +7955,12 @@ window.addEventListener('mesh-public-auth-status', event => {
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(key);
 });
-whenTranslated(() => {
+// Hosted Account can finish sign-in before the catalog and before any terminal transport opens.
+void MeshI18n.ready.then(() => {
+  remoteRunnerDiscovery.retranslate();
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(publicAccountAuthStatusKey);
-});
+}, () => {});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
   if (!document.body.classList.contains('public-account-auth-enabled'))
@@ -7504,7 +7972,9 @@ window.addEventListener('mesh-login-ready', event => {
   }
   remoteDiscoveryRead = event.detail.readDiscovery;
   remoteRunnerDiscovery.signedIn(typeof event.detail.selectRegistration === 'function'
-    ? event.detail.selectRegistration : undefined);
+    ? event.detail.selectRegistration : undefined,
+    typeof event.detail.attachment?.read === 'function' && typeof event.detail.attachment.requestId === 'string'
+      ? event.detail.attachment : undefined, event.detail.attachmentAttempt);
   showRemoteAccountSession(true);
 });
 window.addEventListener('mesh-login-ended', () => {
@@ -7514,7 +7984,11 @@ window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
     remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
-window.addEventListener('mesh-runner-reload-required', () => remoteRunnerDiscovery.requireReload());
+window.addEventListener('mesh-account-expired', () => setAccount(true));
+window.addEventListener('mesh-runner-reload-required', () => {
+  remoteRunnerDiscovery.requireReload();
+  if (document.body.classList.contains("public-account-auth-enabled")) setAccount(true);
+});
 
 // The listing loader returns a LoadOutcome
 // (static/single-flight-poller.ts); a failure or a refusal is never an observed empty snapshot.
@@ -7752,6 +8226,7 @@ function markProvisional(p, unlisted) {
 
 function applyInventorySnapshot(issue, { next, identities }) {
   let observedInventory = false;
+  let catalogueChanged = false;
   try {
     if (identities !== null) {
       if (!paneTargets.applyInventory(issue, identities)) return;
@@ -7760,6 +8235,9 @@ function applyInventorySnapshot(issue, { next, identities }) {
     lastListing = next;
     inventoryLoaded = true;
     hostSilence.update(next, data.mesh, observedInventory);   // `data` is still the previous listing here
+    const nextCatalogue = ClientPresentation.parse(next.client_capabilities);
+    catalogueChanged = !ClientPresentation.sameCatalogue(clientCatalogue, nextCatalogue);
+    clientCatalogue = nextCatalogue;
     data = next;
     // Cached complete listings can predate the receipt, even when requested later.
     // Retain it until observed, or 30 seconds bound a competing edit. A different
@@ -7793,7 +8271,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
   markSeen();   // before the panes and the list are drawn
   invalidateReplacedDemoPanes();
   consumeOpens();
-  syncPanesWithListing(observedInventory);
+  syncPanesWithListing(observedInventory, catalogueChanged);
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
@@ -7821,7 +8299,7 @@ function consumeOpens() {
 }
 
 // The panes after a listing: an adopted session followed, an ended terminal attached again, headers redrawn.
-function syncPanesWithListing(observedInventory) {
+function syncPanesWithListing(observedInventory, catalogueChanged) {
   const reconciliation = observedInventory ? data.session_listing_reconciliation : null;
   const identities = (values) => new Set((values ?? []).map(({name, created}) => JSON.stringify([name, created])));
   const revoked = identities(reconciliation?.revoked);
@@ -7847,7 +8325,7 @@ function syncPanesWithListing(observedInventory) {
     }
     if (isHist(p.id)) {
       p.header();
-      if (p.hist?.d && (liveOf(p.hist.d.id, p.hist.d.agent)?.id || null) !== p.hist.live) p.renderHist();
+      if (p.hist?.d && (catalogueChanged || (liveOf(p.hist.d.id, p.hist.d.agent)?.id || null) !== p.hist.live)) p.renderHist();
       continue;
     }
     const s = find(p.id);
@@ -8226,7 +8704,7 @@ function renderMobilePanels() {
     const choose = document.createElement("button");
     choose.className = "btn";
     choose.type = "button";
-    choose.textContent = `${paneKindLabel(pane)} · ${$(".p-name", pane.el).textContent || t("pane.newShort")}`;
+    choose.textContent = `${paneKindLabel(pane)} · ${paneTabName(pane) || t("pane.newShort")}`;
     choose.addEventListener("click", () => { closeMobilePanels(); revealMobileSessions(); setActive(pane, true); mobilePanelsButton.focus({ preventScroll: true }); });
     row.append(choose);
     const identity = document.createElement("small");
@@ -8383,12 +8861,20 @@ $("#main").addEventListener("click", (e) => {
 
 let tab = store.get("tab", "live");
 const hist = { gen: null, list: [], by: new Map(), names: [], namesGen: null, indexing: false, error: null, skipped: 0, degraded: false };
-const HIST_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
-const histFilterDefaults = () => ({ ...Object.fromEntries(HIST_AGENTS.map((a) => [a, true])), exec: false, live: false });
-// the resume command shown on a card, per agent (the argv Mesh itself launches: resumeargs.py)
-const HIST_RESUME_CMD = { claude: "claude --resume ", codex: "codex resume ", pi: "pi --session ", opencode: "opencode --session ",
-  gemini: "gemini --resume ", agy: "agy --conversation ", copilot: "copilot --resume=", vibe: "vibe --resume " };
-const hf = Object.assign(histFilterDefaults(), store.get("hfilter", {}));
+const histFilterDefaults = () => ({exec: false, live: false});
+const hf = Object.assign(Object.create(null), histFilterDefaults(), store.get("hfilter", {}));
+// Namespaced choices keep a client's name separate from the exec/live options.
+// Read old per-client choices without deleting them when metadata is unavailable.
+function histAgentEnabled(name) {
+  return ClientPresentation.historyFilterEnabled(hf, name);
+}
+function historyAgents() {
+  const names = new Set((clientCatalogue?.values() || [])
+    .filter(client => client.history?.support === "supported").map(client => client.name));
+  for (const item of [...hist.list, ...hist.names, ...pinnedSessions()])
+    if (typeof item.agent === "string" && ClientPresentation.historyAddress(`h:${item.agent}:12345678`)) names.add(item.agent);
+  return [...names];
+}
 const unfoldedLeaves = new Set();
 const LEAF_MAX = 5;
 const hkey = (d) => `h:${d.agent}:${d.id}`;
@@ -8523,7 +9009,7 @@ function histMatch(q) {
   q = q.trim();
   const ql = q.toLowerCase(), ft = ftCache.get(q)?.ids;
   return (d) => {
-    if (!hf[d.agent]) return false;
+    if (!histAgentEnabled(d.agent)) return false;
     if (d.source === "exec" && !hf.exec) return false;
     if (hf.live && !liveOf(d.id, d.agent)) return false;
     if (!ql) return true;
@@ -8535,13 +9021,13 @@ function histMatch(q) {
 
 function chipsHtml() {
   const n = hist.list.filter((d) => d.source === "exec").length;
-  return [...HIST_AGENTS.map((a) => [a, a]), ["exec", `codex exec${n ? ` (${n})` : ""}`], ["live", t("history.chips.liveOnly")]]
-    .map(([k, text]) => `<button class="chip ${hf[k] ? "on" : ""}" data-hf="${k}"${k === "exec" ? ` title="${esc(t("history.chips.execTitle"))}"` : ""}>${esc(text)}</button>`).join("");
+  return [...historyAgents().map((a) => [`agent:${a}`, a]), ["exec", `codex exec${n ? ` (${n})` : ""}`], ["live", t("history.chips.liveOnly")]]
+    .map(([k, text]) => `<button class="chip ${(k.startsWith("agent:") ? histAgentEnabled(k.slice(6)) : hf[k]) ? "on" : ""}" data-hf="${esc(k)}"${k === "exec" ? ` title="${esc(t("history.chips.execTitle"))}"` : ""}>${esc(text)}</button>`).join("");
 }
 function onChip(e) {
   const k = e.target.closest("[data-hf]")?.dataset.hf;
   if (!k) return;
-  hf[k] = !hf[k];
+  hf[k] = !(k.startsWith("agent:") ? histAgentEnabled(k.slice(6)) : hf[k]);
   store.set("hfilter", hf);
   renderLists(true);
 }
@@ -8573,6 +9059,32 @@ function histItemHtml(d) {
   </button>`;
 }
 
+let lastHistoryMarkup = null;
+let historyPress = null;
+$("#hlist").addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || !event.target.closest(".hitem")) return;
+  clearTimeout(historyPress?.deadline);
+  // A release outside the viewport may never reach this window. Bound the delay
+  // without capturing the pointer, which would turn a drag off the row into a click.
+  const press = { id: event.pointerId, refresh: !!historyPress?.refresh, deadline: null };
+  historyPress = press;
+  press.deadline = setTimeout(() => flushHistoryPress(press), 5000);
+}, true);
+function flushHistoryPress(press) {
+  if (historyPress !== press) return;
+  clearTimeout(press.deadline);
+  historyPress = null;
+  if (press.refresh) renderHistList();
+}
+function finishHistoryPress(event) {
+  const press = historyPress;
+  if (!press || (event.type !== "blur" && press.id !== event.pointerId)) return;
+  // Let the browser dispatch click on the original row before applying a pending refresh.
+  setTimeout(() => flushHistoryPress(press), 0);
+}
+window.addEventListener("pointerup", finishHistoryPress, true);
+window.addEventListener("pointercancel", finishHistoryPress, true);
+window.addEventListener("blur", finishHistoryPress);
 function renderHistList() {
   if (tab !== "hist") {   // hidden: only the tab's count, not ~10k rows
     $("#n-hist").textContent = hist.gen === null ? "" : hist.list.filter((d) => d.source !== "exec").length;
@@ -8591,7 +9103,7 @@ function renderHistList() {
   const recent = MeshHistoryState.recent(hist.names,
     new Set([...data.mesh, ...data.external].flatMap(s => s.agent?.session_id
       ? [`${s.agent.type}:${s.agent.session_id}`] : [])))
-    .filter(n => (!n.agent || hf[n.agent]) && !hf.live
+    .filter(n => (!n.agent || histAgentEnabled(n.agent)) && !hf.live
       && (!q || MeshHistoryState.matchesName(q, n) || n.sid?.includes(q)));
   let html = recent.length ? `<div class="group"><span>${esc(t("history.recentlyClosed"))}</span><span class="count">${recent.length}</span></div>` : "";
   for (const n of recent) {
@@ -8625,9 +9137,15 @@ function renderHistList() {
   const state = hist.error ? t("history.unavailable", { error: hist.error })
     : hist.gen === null || hist.indexing ? `${t("history.indexing")}${hist.list.length ? ` (${hist.list.length})` : ""}` : "";
   const note = hist.degraded ? t("history.degraded") : hist.skipped ? t("history.skipped", { n: hist.skipped }) : "";
-  $("#hlist").innerHTML = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
+  const markup = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
     (note ? `<div class="meta hist-note" style="margin:10px;opacity:.7">${esc(note)}</div>` : "") +
     (html || (state ? "" : `<div class="meta" style="margin:10px">${esc(t("history.empty"))}</div>`));
+  // Replacing an unchanged button between pointerdown and pointerup loses the click.
+  if (historyPress) historyPress.refresh = true;
+  else if (markup !== lastHistoryMarkup) {
+    $("#hlist").innerHTML = markup;
+    lastHistoryMarkup = markup;
+  }
   const shown = hist.list.filter((d) => d.source !== "exec").length;
   $("#n-hist").textContent = hist.gen === null ? "" : shown;
   if (tab === "hist") {
@@ -8667,7 +9185,9 @@ const resumingHistory = new Set();
 function histCardHtml(d, live) {
   const resumeDisabled = resumingHistory.has(hkey(d)) ? " disabled" : "";
   const pin = findPin(d.agent, d.id);
-  const cmd = `cd ${shq(d.cwd || "~")} && ${HIST_RESUME_CMD[d.agent]}${shq(d.id)}`;
+  const argv = ClientPresentation.manualResume(clientCatalogue, d.agent, d.id);
+  const cmd = argv ? `cd ${shq(d.cwd || "~")} && ${argv.map(shq).join(" ")}` : null;
+  const canPin = ClientPresentation.historySupported(clientCatalogue, d.agent);
   const cache = d.tin + d.tcr + d.tcw ? Math.round((100 * d.tcr) / (d.tin + d.tcr + d.tcw)) : null;
   const room = workspaceGroups.length < MAX_PANES && !narrow();
   // The source reports whether this conversation can be resumed or deleted; output-only views cannot do either.
@@ -8706,14 +9226,14 @@ function histCardHtml(d, live) {
     ${d.summary ? `<details><summary>${esc(t("history.card.compactionSummary"))}</summary><pre>${esc(d.summary)}</pre></details>` : ""}
     <div class="actions">
       ${pin ? `<button class="btn" data-hact="unpin" data-unpin-scope="${pin.scope}">${esc(t("pin.unpin"))}</button>`
-        : `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
-           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>`}
+        : canPin ? `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
+           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>` : ""}
       ${live ? `<button class="btn primary" data-hact="goto" data-to="${esc(live.id)}">${esc(live.kind === "mesh" ? t("history.card.openTerminal") : t("history.card.showTerminal", { host: live.host }))}</button>`
         : canResume ? `<button class="btn primary" data-hact="resume"${resumeDisabled}>${esc(t("history.card.resumeHere"))}</button>
            ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col"${resumeDisabled}>${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
       ${!live && canResume && Array.isArray(d.accounts) && d.accounts.length ? `<label class="hist-account">${esc(t("history.card.account"))}
         <select data-hist-account>${d.in_default_account === false ? "" : `<option value="">${esc(t("history.card.accountDefault"))}</option>`}${d.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join("")}</select></label>` : ""}
-      <div class="cmd"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>
+      <div class="cmd">${cmd ? `<code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>` : ""}
         ${live || !canDelete ? "" : `<button class="btn ghost danger" data-hact="delete">${esc(t("history.card.delete"))}</button>`}</div>
     </div>
   </div>`;
@@ -8797,7 +9317,7 @@ function setExplorer(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
   exploring = on;
@@ -8821,6 +9341,10 @@ $("#btn-explore").addEventListener("click", () => setExplorer(!exploring));
 // the session marker (tickSessionMarker): it loads the work view's bundle after the first listing and reads the
 // tracker at most once a minute, and a failure shows nothing.
 let projecting = false;
+let remoteProjects = null;
+function endRemoteProjects(event) {
+  if (remoteProjects === event.currentTarget) setProjects(false);
+}
 let projectsReturnFocus = null;
 document.addEventListener('focusin', event => {
   if (!projecting && event.target instanceof HTMLElement && event.target.closest('#panes,#keys,#line')) projectsReturnFocus = event.target;
@@ -8844,6 +9368,8 @@ async function loadProjectsModule() {
     if (!projecting || issue !== projectsGeneration || !localMeshEffectsAllowed()) return;
     projectsController ||= module.mountProjectWorkspace({ root: $("#projects-root"), sidebar: $("#project-sidebar-list"),
       request: requestLocal, translate: t, availability: (ready) => { if (projecting) $("#btn-new").disabled = !ready; },
+      liveSession: (reference) => localMeshEffectsAllowed() && data.mesh.some((row) => row.name === reference.name && row.created === reference.created),
+      openSessionTools: (reference, current) => { if (current()) openSessionArtifacts(reference); },
       mountArtifact: (root) => module.mountProjects({ root, request: requestLocal, translate: t,
         readPath: () => store.get("projects.path", ""), writePath: (path) => store.set("projects.path", path), origin: location.origin }) });
     projectsController.open();
@@ -8925,6 +9451,7 @@ async function loadWorkView() {
     workController ||= module.mountWorkView({ root: $("#work-root"), rail: $("#work-rail"), onRailChoice: closeDrawerAfterChoice,
       request: requestLocal, translate: t, documents: meshContext.capabilities.documents,
       onLegacy: () => setLegacyProjects(true, true),
+      onOpenSessionArtifacts: openSessionArtifacts,
       onOpenQuestions: (count) => showOpenQuestions(count, module.counterText(count)) });
     const target = pendingWorkTarget ?? undefined;
     pendingWorkTarget = null;
@@ -9028,6 +9555,31 @@ function openSessionQuestions(id) {
   if (!projecting) pendingWorkTarget = null;   // the view did not open: the target is not kept for a later opening
 }
 function setProjects(on) {
+  const workspace = document.querySelector('.account-runner-session-menu[data-workspace]');
+  if (workspace && !projecting) {
+    if (on) {
+      endDirectLine();
+      if (accounting) setAccount(false);
+      if (flowing) setFlow(false);
+      if (exploring) setExplorer(false);
+      if (managing) setManagement(false);
+      if (tab !== "live" || $("#list").hidden) setTab("live");
+      if (narrow()) openMobileSessions();
+    }
+    if (on && remoteProjects !== workspace) {
+      remoteProjects = workspace;
+      // Reusing the listener avoids accumulating a closure on every tab change.
+      workspace.addEventListener("mesh-workspace-end", endRemoteProjects, {once: true});
+    }
+    if (!on) remoteProjects = null;
+    workspace.dispatchEvent(new CustomEvent("mesh-workspace-view", {detail: on ? "projects" : "sessions"}));
+    for (const id of ["projects", "sessions"]) {
+      const current = on === (id === "projects");
+      $("#btn-" + id).classList.toggle("on", current);
+      $("#btn-" + id).setAttribute("aria-pressed", String(current));
+    }
+    return;
+  }
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
@@ -9079,7 +9631,7 @@ $("#btn-projects").addEventListener("click", () => setProjects(true));
 function setAccount(on) {
   if (accounting === on) return;
   endDirectLine();
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
@@ -9304,7 +9856,7 @@ function setManagement(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && flowing) setFlow(false);
   managing = on;
@@ -9325,7 +9877,7 @@ async function setFlow(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   flowing = on;
@@ -9488,7 +10040,7 @@ async function uploadFiles(files, record) {
           batch.finish(index, { error: t("upload.httpError", { status: response.status, message: serverText(await response.text()) }) });
         } else {
           const body = await response.json();
-          batch.finish(index, typeof body?.path === "string" && body.path
+          batch.finish(index, body?.committed === true ? { committed: true } : typeof body?.path === "string" && body.path
             ? { path: body.path } : { error: t("upload.noPath") });
         }
       } catch (error) { batch.finish(index, { error: t("upload.failed", { message: error?.message || error }) }); }
@@ -9906,15 +10458,16 @@ lineDirectChip.addEventListener("click", () => { endDirectLine("line.directLeft"
 // nothing is sent, the text stays in the field and a message says why. Null when nothing is to be sent.
 const LINE_HOLD_MS = 5000;
 async function heldLineTarget(pane, pending) {
-  const id = pane.id, view = pane.actionView;
+  const id = pane.id, view = pane.actionView, activation = pane.activeAt;
   const connection = pane.conn, name = connection?.name, created = connection?.created;
   const knownName = typeof name === "string" && !!name;
   const knownCreated = typeof created === "number" && Number.isFinite(created);
   const bound = () => !!pane.conn?.terminal?.isBound(pane.conn.name, pane.conn.created);
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
-    waiting: () => !inventoryLoaded || !!pane.provisional || !bound(),
-    same: () => active === pane && pane.id === id && pane.actionView === view
+    waiting: () => !inventoryLoaded || !inventoryObserved || Progress.pending(lastListing) || Progress.hostSilent(lastListing)
+      || !!pane.provisional || !bound(),
+    same: () => active === pane && pane.activeAt === activation && pane.id === id && pane.actionView === view
       && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),
     timers: window, limitMs: LINE_HOLD_MS, pauseMs: 250,
@@ -10488,6 +11041,7 @@ function renderComposeUpload(record) {
   for (const item of record.batch.items) {
     const li = document.createElement("li");
     const status = item.status === "uploaded" ? t("upload.item.stored", { path: item.path })
+      : item.status === "stored" ? t("upload.savedWithoutPath")
       : item.status === "error" ? t("upload.item.failed", { error: item.error })
         : item.status === "skipped" ? t("upload.item.skipped") : t("upload.item.waiting");
     li.textContent = t("upload.item.line", { name: item.name, status });
@@ -11213,6 +11767,7 @@ let newDialogGeneration = 0;
 const currentNewDialog = (generation) => generation === newDialogGeneration && dlg.open && localMeshEffectsAllowed();
 let newAccountsReady = false, newAccountsFailed = false;
 let newManagedAccountSelection;
+let newAccountCatalogue = null;
 
 const accountRetry = document.createElement("button");
 accountRetry.type = "button"; accountRetry.className = "btn ghost sm"; accountRetry.hidden = true;
@@ -11248,6 +11803,8 @@ async function openNew() {
   const rememberedAccount = newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
   const pendingManaged = rememberedAccount.startsWith("managed:");
   newAccounts = [];
+  // Only immutable declaration policy seeds this dialog; aliases and offers come from its config request.
+  newAccountCatalogue = clientCatalogue;
   managedOffers = new Map();
   form.account.replaceChildren(new Option(t("new.accountDefault"), ""));
   if (pendingManaged) {
@@ -11294,6 +11851,7 @@ async function openNew() {
       const config = await readJson("/api/config", { cache: "no-store", signal: AbortSignal.timeout(10000) });
       if (!current() || request !== requestGeneration) return;
       if (!Array.isArray(config?.accounts) || ("accounts_available" in config && config.accounts_available !== true)) throw new Error();
+      newAccountCatalogue = ClientPresentation.parse(config.client_capabilities);
       rememberLaunchOptions(config.launch);
       fillAccounts(config.accounts, config.managed_profile_offers,
         keepCurrentSelection ? form.account.value : rememberedAccount);
@@ -11376,7 +11934,6 @@ async function saveAgentOptions(preset, options, token, generation, revision) {
 // sorted by label (the file's order among equal labels); the last alias chosen on this device is chosen
 // again. An alias remembered here but no longer declared stays chosen, greyed, so that the session is refused
 // instead of starting under the default account. The page sends an alias id, never a folder.
-const ACCOUNT_PRESETS = { claude: "claude", codex: "codex", "codex-yolo": "codex", opencode: "opencode", pi: "pi" };
 let newAccounts = [];
 let managedOffers = new Map();
 function fillAccounts(accounts, managed = [], last = form.account.value) {
@@ -11386,10 +11943,7 @@ function fillAccounts(accounts, managed = [], last = form.account.value) {
   const select = form.account;
   managedOffers = new Map();
   for (const p of Array.isArray(managed) ? managed : []) {
-    if (p?.backend !== "codex" || p.managed !== true || p.enabled !== true ||
-        typeof p.id !== "string" || !/^p-[a-f0-9]{16}$/.test(p.id) ||
-        typeof p.context_revision !== "string" || !/^[a-f0-9]{64}$/.test(p.context_revision) ||
-        typeof p.label !== "string") continue;
+    if (!newAccountCatalogue?.values().some(client => ClientPresentation.managedProfile(newAccountCatalogue, client.name, p))) continue;
     managedOffers.set(`managed:${p.backend}:${p.id}`, p);
   }
   const available = managedOffers.has(last) || newAccounts.some((a) => a.id === last);
@@ -11405,18 +11959,18 @@ function fillAccounts(accounts, managed = [], last = form.account.value) {
   if ([t("common.loading"), t("new.accountLoadFailed")].includes($("#new-err").textContent)) $("#new-err").textContent = "";
 }
 function syncAccountChoice() {
-  const agent = ACCOUNT_PRESETS[form.preset.value], offered = form.account.options.length > 1;
+  const owner = ClientPresentation.presetOwner(newAccountCatalogue, form.preset.value), offered = form.account.options.length > 1;
   $("#new-account-row").hidden = !offered;
-  form.account.disabled = !offered || !agent;
+  form.account.disabled = !offered || !owner?.account?.profilePolicy;
   for (const option of form.account.options) {
     if (option.value.startsWith("managed:")) {
-      option.disabled = !managedOffers.has(option.value) || form.preset.value !== "codex";
+      option.disabled = !ClientPresentation.managedProfile(newAccountCatalogue, form.preset.value, managedOffers.get(option.value));
       continue;
     }
     const account = newAccounts.find((a) => a.id === option.value);
-    option.disabled = !!option.value && !!agent && (!!option.dataset.gone || !account?.[agent]);
+    option.disabled = !!option.value && (!!option.dataset.gone || !ClientPresentation.aliasAvailable(newAccountCatalogue, form.preset.value, account));
     if (account) {
-      const label = account.backend_labels?.[agent === "opencode" ? "opencode-v2" : agent];
+      const label = ClientPresentation.aliasLabel(newAccountCatalogue, form.preset.value, account);
       option.textContent = shortAccountLabel(typeof label === "string" ? label : account.label);
     }
   }
@@ -11424,18 +11978,20 @@ function syncAccountChoice() {
 // The alias to send: {} for the default account (or an agent without aliases), {id}, or {refused: message} when the
 // chosen alias has no folder for this agent or is no longer declared. A greyed option stays selected but FormData
 // leaves it out: it must never become the default account silently.
-const ACCOUNT_AGENT_NAMES = { claude: "Claude", codex: "Codex", opencode: "OpenCode", pi: "Pi" };
 function accountChoice() {
-  const agent = ACCOUNT_PRESETS[form.preset.value], option = form.account.selectedOptions[0];
-  if (!agent) return {};
+  const owner = ClientPresentation.presetOwner(newAccountCatalogue, form.preset.value), option = form.account.selectedOptions[0];
+  if (!knownAgentPreset(form.preset.value)) return {};
   if (option?.value.startsWith("managed:")) {
     const p = managedOffers.get(option.value);
-    if (!p || option.disabled || form.preset.value !== "codex") return {refused: t("new.managedProfileRefused")};
-    return {managed: {backend: p.backend, id: p.id, context_revision: p.context_revision}, selection: option.value};
+    const managed = ClientPresentation.managedProfile(newAccountCatalogue, form.preset.value, p);
+    if (!managed || option.disabled) return {refused: t("new.managedProfileRefused")};
+    return {managed, selection: option.value};
   }
-  if (form.account.disabled || !agent || !option?.value) return {};
+  // Only an explicit no-profile declaration makes a remembered alias irrelevant.
+  if (!option?.value || owner?.account?.profilePolicy === null) return {};
   if (option.dataset.gone) return { refused: t("new.accountGone", { id: option.value }) };
-  if (option.disabled) return { refused: t("server.accountNoFolder", { label: option.text, agent: ACCOUNT_AGENT_NAMES[agent] }) };
+  if (option.disabled || !owner?.account?.profilePolicy) return { refused: t("server.accountNoFolder", {
+    label: option.text, agent: owner?.account?.profilePolicy?.label || owner?.name || form.preset.value }) };
   return { id: option.value };
 }
 
@@ -11594,8 +12150,8 @@ async function submitNew(generation) {
     if (generation === newDialogGeneration) showCreatedSession(pending.id);
     return;
   }
-  if (ACCOUNT_PRESETS[form.preset.value] && !newAccountsReady
-      && (form.preset.value !== "pi" || form.account.value || store.get("account", ""))) {
+  if (knownAgentPreset(form.preset.value) && !newAccountsReady
+      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, store.get("account", ""))) {
     $("#new-err").textContent = t(newAccountsFailed ? "new.accountLoadFailed" : "common.loading");
     return;
   }
@@ -11910,6 +12466,7 @@ function layoutSessionNames() {
     .filter((id) => typeof id === "string" && id && !isAdjacentPane(id) && !isHist(id) && !/^t\d+$/.test(id));
 }
 function showKnownSessions() {
+  clientCatalogue = null;
   data = Progress.provisionalListing(Progress.readKnown(persistsInBrowser() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
 }
 
@@ -11923,7 +12480,7 @@ function hashWantedPanes(saved) {
   const fromHash = hashPaneIds(location.hash)
     .filter((id) => localMeshEffectsAllowed() || find(id)?.kind === "mesh")
     .filter((id) => !isWebPane(id) || id.startsWith("web:/") || known.has(id))
-    .filter((id) => !isDemoPane(id))
+    .filter((id) => !isDemoPane(id) && !isArtifactPane(id))
     .filter((id) => !isBoardPane(id) || !!data.mesh.find((s) => s.id === id.slice(6)));
   return fromHash.some(Boolean) ? fromHash.map((id) => ({ id, back: saved.find((w) => w.id === id)?.back })) : null;
 }
@@ -12229,6 +12786,7 @@ async function startMesh(context) {
   Object.assign(seen, store.get("seen", {}) || {});
   seenSince = store.get("seenSince", null);
   tab = store.get("tab", "live");
+  for (const key of Object.keys(hf)) delete hf[key];
   Object.assign(hf, histFilterDefaults(), store.get("hfilter", {}));
   tree.hidden = store.get("treeHidden", false);
   document.documentElement.style.setProperty("--side", `${store.get("side", 320)}px`);
@@ -12257,6 +12815,55 @@ async function startMesh(context) {
   return Object.freeze({
     refresh,
     dispose: disposeLocalPage,
+    ...(document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') &&
+        document.body.classList.contains("public-account-auth-enabled") ? {
+      canLeaveAfterLoss() {
+        return meshPageSuspended && !meshPageFinal && !meshStopped && !reloadHolds().length;
+      },
+      canSwitch() {
+        if (!localMeshEffectsAllowed() || meshPageFinal) return false;
+        const hold = reloadHolds()[0];
+        if (hold) flash(hold.label);
+        return !hold;
+      },
+      suspendForSwitch() {
+        meshTransportUnsubscribe?.();
+        meshTransportUnsubscribe = null;
+        suspendLocalPage();
+        // Each replacement bridge starts its own ACK sequence. A pane can
+        // outlive the bridge, including when another tab was active at switch.
+        for (const pane of panes) {
+          for (const [key, entry] of pane.inputAcks) {
+            if (entry.input.pendingBytes || entry.lease?.dirty || entry.input.retainedConnection) continue;
+            entry.lease?.retire();
+            pane.inputAcks.delete(key);
+            pane.inputLeases.delete(key);
+            if (pane.inputAck === entry.input) pane.inputAck = null;
+            if (pane.inputLease === entry.lease) pane.inputLease = null;
+          }
+        }
+        meshPageCache.bindings = [];
+        disposeTransport();
+        meshTransportOpen = false;
+      },
+      async replaceForSwitch(options) {
+        const next = MeshPaneActions.transport.checkTransport(options.transport);
+        const current = () => meshPageSuspended && !meshStopped && !meshPageFinal && meshTransportDisposed;
+        const caps = snapshotCapabilities(next.capabilities);
+        if (!current() || options.storagePrefix !== context.storagePrefix ||
+            JSON.stringify(caps) !== JSON.stringify(capabilities)) throw new Error("runner_switch_scope");
+        await next.open();
+        if (!current()) throw new Error("runner_switch_closed");
+        meshContext = Object.freeze({...meshContext, transport: next, capabilities: caps});
+        meshTerminalTransportGone = false;
+        meshTransportDisposed = false;
+        meshTransportOpen = true;
+        meshTransportUnsubscribe = next.onUnavailable(transportUnavailable);
+        await resumeLocalPage();
+        if (!localMeshEffectsAllowed()) throw new Error("runner_switch_closed");
+      },
+    } : {}),
+
   });
 }
 
@@ -12271,13 +12878,22 @@ function transportUnavailable() {
   disposeLocalPage();
 }
 globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions,
-  selectRunnerSession: (runner, sessions, signal) => remoteRunnerDiscovery.selectRunnerSession(runner, sessions, signal) });
+  resumeRunner: remoteRunnerDiscovery.resumeRunner,
+  selectRunnerSession: remoteRunnerDiscovery.selectRunnerSession });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();
 });
-window.addEventListener("pageshow", (event) => {if (event.persisted) void resumeLocalPage();});
-// Cached focus must not overtake a choice made while inventory or the socket waited.
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  if (meshContext && document.body.classList.contains("public-account-auth-enabled")) {
+    // The suspended pane closed its single-use terminal. Never attach it again.
+    window.dispatchEvent(new Event("mesh-runner-ui-unavailable"));
+    return;
+  }
+  void resumeLocalPage();
+});
+// Cached or selected terminal focus must not overtake a newer choice while its socket waited.
 document.addEventListener("focusin", () => { meshCacheFocusRevision++; });
 function retirePageInput(preserveDraft = false) {
   if (preserveDraft && composeOwner?.open && !composeOwner.pending && cdlg.open && ctext.value) {
@@ -12301,6 +12917,7 @@ function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
   $("#transport-status").hidden = true;
   showForgeWatchStartupNotice(null);
+  closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);
@@ -12339,6 +12956,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus: document.activeElement};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
+  closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
   sessionInfoInventoryReady = false;
   disposeBackendAccountSettings();
@@ -12349,7 +12967,7 @@ function suspendLocalPage() {
   syncDictationDraft(); dictation?.suspendForPageCache(); retirePageInput(true);
   inlineDictation?.suspendForPageCache();
   for (const pane of panes) {
-    pane.invalidateActionView(); pane.detach();
+    pane.invalidateActionView(pane.id); pane.detach();
     const binding = bindings.get(pane);
     if (binding) {
       binding.view = pane.actionView;
@@ -12372,6 +12990,7 @@ async function resumeLocalPage() {
   inlineDictation?.resumeFromPageCache(); renderInlineDictation();
   await startInventory(context, true);
   if (!localMeshEffectsAllowed() || meshPageFinal || meshContext !== context || epoch !== meshPageEpoch) return;
+  for (const pane of panes) if (pane.actionKind === "session-artifacts" && !pane.artifactsPanel) pane.show(pane.id);
   if (projecting) openProjectsPresentation();
   if (flowing && flowTurn === flowGeneration) void setFlow(true);
 }

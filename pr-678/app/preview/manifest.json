@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "source_commit": "00101f6d981f8a8c142767f839ff4e42a1188e01",
+  "source_commit": "5deb1497e0c4cafec033eefa636178d0a43c48d1",
   "files": [
     {
       "path": "app/callback.html",
-      "sha256": "d0478595b36fe2a269a7fdc64dabbc2db35cdb156fd70e9c88f6fe4216e43a2a"
+      "sha256": "94992345cd8ebfa7874b5461bcd8ae8489dc09afdc97c20588871b2b99dc7089"
     },
     {
       "path": "app/index.html",
-      "sha256": "43f8015b73c355bcdf3fbf4bf7dae60e7be79e7327ef6744a62fae631a7ab642"
+      "sha256": "d6b1ff6a2f62ce0e3a13f6cd998611cb4248ed5277cb8241805ab7e4d4055003"
     },
     {
       "path": "app/preview/README.txt",
@@ -16,7 +16,7 @@
     },
     {
       "path": "app/preview/index.html",
-      "sha256": "29237baeacfc55c9cf5f1b28a7faaee6d3eb2da17da220a5c1d1533492b63eeb"
+      "sha256": "ae33e723e1f3b2747efe140df90448f892d354121b11a0d69b318dbe28930156"
     },
     {
       "path": "assets/favicon.svg",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "a42c1fac8c95e02534f4d2add529cb8b49f8386dea099f3a08ef6634cfeae260"
+      "sha256": "027ada3c269f15d54106575cee1d52d33331ab0538bde26e13081497c28f0318"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "c35604c5f0779d732765fdee942c491186bae04025d29f24171ab01092eab0d8"
+      "sha256": "4ecc781eedbfdca842244e2eb8f585659e3bde53f2bb1436c9bb5f180cc321f2"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "57b2cc0f8fb042150dae3b9e4a414f671ed57cae89d7630a45a6c52a70b87bc5"
+      "sha256": "38c842ee7e5bbd454579159b680f365442d16a30f754e3e86c009d312b7ef53d"
     },
     {
       "path": "static/i18n/languages.json",
@@ -88,7 +88,7 @@
     },
     {
       "path": "static/i18n/server-messages.json",
-      "sha256": "0f9825b0384020f464ab253502553497930b61c35d933ad4af5c9a2099ed11b5"
+      "sha256": "ca4acd071d74c3fcc933873606cf2f81d2995baeecd47be37ae00eba7f9a245f"
     },
     {
       "path": "static/icons/icon-192.png",
@@ -104,7 +104,7 @@
     },
     {
       "path": "static/local-entry.js",
-      "sha256": "5b29fcd5b12035d8714976c1f463dfc9d15c9665e3b691d01d2ac4ee0149d980"
+      "sha256": "21213f330a3ad7756c5488367fb02fc6f85b6323b9f4e3fdec3ddd45fd81d414"
     },
     {
       "path": "static/mesh-frame-history.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "static/pane-actions.js",
-      "sha256": "8627cf009465293f4f7f379f337c189f7d5359a1413ecd83ede1d8c17b78a841"
+      "sha256": "52c0240cc441d51f90d9c90b470d728e7090f5806f6fbdcd254861e85671f98b"
     },
     {
       "path": "static/preview-paths.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "static/projects.js",
-      "sha256": "8829449e7a69543abcdbc39528a9de3eebf5672dc90368bf413a0ac721f23849"
+      "sha256": "25d2db76185b9fa9fba0e4789b9f51d6d638c464a1f97d7c0fa451d4cc2e2440"
     },
     {
       "path": "static/public-account-callback-bootstrap.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "7195671cd8bd062dcea2c4c26f22dda20089b7954b60d751dfc052f86f546908"
+      "sha256": "6fd5318350197900fce690c1cf2a1a0f804eae144f6c403f854e168272c574b5"
     },
     {
       "path": "static/session-activity.js",
@@ -140,7 +140,7 @@
     },
     {
       "path": "static/sessions-progress.js",
-      "sha256": "f235c6e7ed7bad8747d151efcd4f38b1ce64cb13081418f9d3db2f3da3b94c49"
+      "sha256": "87fbc827fc48425798c64d368f5ebeda3227cd2ee881dd3928e4842beeb39db3"
     },
     {
       "path": "static/shortcuts.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "d41f66ede1ef86d316fadfbb123be0b6c7a927d83d242451b1f3a2b5c78c087a"
+      "sha256": "e4394e32626bac9e6e725e6fcf0c222956b340e3c6a3d65ccf282a8b5ea499a5"
     },
     {
       "path": "static/terminal-links.js",
@@ -164,7 +164,7 @@
     },
     {
       "path": "static/update-notice.js",
-      "sha256": "e398ec6d0b10feab8212570cbcef54d07204a5dd0adebef4d55719e9e19ee6a4"
+      "sha256": "a5fb6292331e61cd2dc006dac9eb6086c219b9b62493d366c84da256cef691a4"
     },
     {
       "path": "static/vendor/addon-fit.min.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "static/work-view.js",
-      "sha256": "5619cb0658694ff647d1f8cc04824601cfc9992dcdea9cbfb7e870f319a00b4f"
+      "sha256": "e37537cc2c4d99fd39d00cfe90469e218f7712b24087dd1ee5c4d52496278a7a"
     },
     {
       "path": "static/workspace-spec.js",
