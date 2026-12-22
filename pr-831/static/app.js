@@ -249,7 +249,8 @@ function savedSessionLabel(s) {
 }
 function defaultSessionLabel(s) {
   const a = s.agent;
-  return (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
+  if (s.kind === "mesh") return ClientPresentation.sessionTitle({name: s.name, label: a?.title || a?.name});
+  return (a && (a.title || a.name)) || short(s.cwd).split("/").pop() || "~";
 }
 function label(s) {
   return savedSessionLabel(s) || defaultSessionLabel(s);
@@ -284,6 +285,10 @@ const demos = new Map();
 const portfolioDiffs = new Map();  // ephemeral pane id -> frozen issuer binding and snapshot
 let nextContextualDiff = 0;
 const isContextualDiffPane = (id) => id?.startsWith("context-diff:");
+const artifactPanes = new Map();
+const isArtifactPane = (id) => id?.startsWith("session-artifacts:");
+const artifactSession = ({ name, created }) =>
+  data.mesh.find((row) => row.name === name && row.created === created && !row.provisional);
 // Per-page state only: the server keeps references, but opening a board never
 // acknowledges anything remotely or changes what another browser sees.
 const boardSignalVersions = new Map();
@@ -293,8 +298,8 @@ let boardSignalBaseline = false;
 const isWebPane = (id) => id?.startsWith("web:");
 const isBoardPane = (id) => id?.startsWith("board:");
 const isDemoPane = (id) => id?.startsWith("demo:");
-const isAdjacentPane = (id) => isWebPane(id) || isBoardPane(id) || isDemoPane(id) || isContextualDiffPane(id);
-const find = (id) => (isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebPane(id) ? webs.get(id) : isBoardPane(id) ? boards.get(id) : isDemoPane(id) ? demos.get(id)
+const isAdjacentPane = (id) => isWebPane(id) || isBoardPane(id) || isDemoPane(id) || isContextualDiffPane(id) || isArtifactPane(id);
+const find = (id) => (isArtifactPane(id) ? artifactPanes.get(id) : isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebPane(id) ? webs.get(id) : isBoardPane(id) ? boards.get(id) : isDemoPane(id) ? demos.get(id)
   : data.mesh.find((s) => s.id === id) || data.external.find((s) => s.id === id));
 // ``known_agent`` is launch provenance, not proof that the process still
 // exists: the login shell deliberately remains after an agent exits. An agent
@@ -2880,8 +2885,13 @@ class Pane {
   }
 
   // ---- what the pane shows
-  invalidateActionView() {
+  invalidateActionView(nextId = null) {
     this.clearSessionInfo();
+    if (this.artifactsPanel) {
+      this.artifactsPanel.dispose();
+      this.artifactsPanel = null;
+      if (nextId !== this.id) artifactPanes.delete(this.id);
+    }
     if (isContextualDiffPane(this.id)) {
       portfolioDiffs.get(this.id)?.lifetime.dispose();
       portfolioDiffs.delete(this.id);
@@ -2901,7 +2911,7 @@ class Pane {
     const frame = $(".web", this.el);
     const src = documentFrameSource(s);
     if (force || this.id !== id || this.actionKind !== s.kind
-        || (src !== null && frame.dataset.src !== src)) this.invalidateActionView();
+        || (src !== null && frame.dataset.src !== src)) this.invalidateActionView(id);
     this.actionKind = s.kind;
     if (this.id !== id) leaveSeen(this.id);
     if (this.id !== id && !opts.fromBack) this.remember(id);
@@ -2948,6 +2958,18 @@ class Pane {
       this.termEl.hidden = true;
       $(".detail", this.el).hidden = false;
       renderContextualDiff(this, s);
+    } else if (s.kind === "session-artifacts") {
+      this.detach();
+      this.termEl.hidden = true;
+      const host = $(".detail", this.el);
+      host.hidden = false;
+      if (!this.artifactsPanel) {
+        this.artifactsPanel = MeshPaneActions.createSessionArtifactsPanel({
+          host, session: s.session, translate: t, request: requestLocal,
+          current: () => this.id === s.id && localMeshEffectsAllowed() && !!artifactSession(s.session),
+        });
+        void this.artifactsPanel.reload();
+      }
     } else if (s.kind === "mesh") {
       $(".detail", this.el).hidden = true;
       if (this.conn?.name !== id) this.attach(id, opts);
@@ -3120,17 +3142,19 @@ class Pane {
     const isBoard = s?.kind === "board";
     const isDemo = s?.kind === "demo";
     const isContext = s?.kind === "contextual-diff";
+    const isArtifacts = s?.kind === "session-artifacts";
     const h = !s && (this.hist?.d || this.hist?.summary);
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
     this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
-    const title = s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
+    const title = isArtifacts ? t("pane.title.artifacts", { session: s.sessionLabel })
+      : s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
     this.panelIdentity = MeshPaneActions.identityPresentation({
-      kind: isBoard ? "board" : isDemo ? "demo" : isWeb ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
+      kind: isBoard ? "board" : isDemo ? "demo" : isWeb || isArtifacts ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
       title,
       origin: !localMeshEffectsAllowed() ? "unknown"
-        : (isWeb || mesh || isBoard || isDemo || h || isContext) ? "local" : "unknown",
-      sessionLabel: isContext ? s.binding.name : (isBoard || isDemo) ? (find(s.session) ? label(find(s.session)) : null) : mesh && s ? label(s) : null,
-      readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo,
+        : (isWeb || mesh || isBoard || isDemo || h || isContext || isArtifacts) ? "local" : "unknown",
+      sessionLabel: isArtifacts ? s.sessionLabel : isContext ? s.binding.name : (isBoard || isDemo) ? (find(s.session) ? label(find(s.session)) : null) : mesh && s ? label(s) : null,
+      readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo || isArtifacts,
       load: (!s && !h) || ((isBoard || isDemo) && !find(s.session)) ? "unavailable" : isWeb || isBoard || isDemo ? this.identityLoad || "unknown" : "unknown",
     });
     const identityBody = $(".p-provenance-identity", this.el);
@@ -3149,6 +3173,38 @@ class Pane {
       });
       name.append(copy); identityBody.append(name);
     }
+    const tools = $(".p-tools", this.el);
+    tools.hidden = !(mesh && s && !s.provisional && Number.isFinite(s.created) && localMeshEffectsAllowed());
+    const toolsBody = $(".p-tools-body", this.el);
+    const toolsIdentity = tools.hidden ? "" : JSON.stringify([s.name, s.created]);
+    if (tools.dataset.identity !== toolsIdentity) {
+      tools.dataset.identity = toolsIdentity;
+      toolsBody.replaceChildren();
+    }
+    if (!tools.hidden && !toolsBody.childElementCount) {
+      const artifacts = document.createElement("button");
+      artifacts.type = "button"; artifacts.textContent = t("artifacts.title");
+      artifacts.addEventListener("click", () => {
+        if (artifactSession(s)?.id !== this.id) return;
+        tools.open = false;
+        openSessionArtifacts(s);
+      });
+      toolsBody.append(artifacts);
+      const attach = document.createElement("button");
+      attach.type = "button"; attach.textContent = t("artifacts.projectTitle");
+      attach.addEventListener("click", () => MeshPaneActions.openSessionProjectAttachment({
+        document, request: requestLocal, name: s.name, created: s.created, translate: t,
+        openArtifacts: openSessionArtifacts,
+        current: () => localMeshEffectsAllowed() && find(this.id)?.kind === "mesh"
+          && find(this.id)?.name === s.name && find(this.id)?.created === s.created,
+      }));
+      toolsBody.append(attach);
+    }
+    tools.onkeydown = (event) => {
+      if (event.key === "Escape" && tools.open) {
+        event.stopPropagation(); tools.open = false; $("summary", tools).focus();
+      }
+    };
     this.paneHeader.update({
       name: title,
       cwd: s ? short((isWeb || isBoard || isDemo) ? s.target : s.cwd) : h ? t("pane.historyCwd", { cwd: short(h.cwd) }) : "",
@@ -3180,8 +3236,9 @@ class Pane {
     this.renderMailboxBadge(mesh && s ? s : null);
     this.renderQuestionsButton(mesh && s && localMeshEffectsAllowed() ? s : null);
     $('[data-act="board"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed();
-    // External/history/empty retain direct local close; Mesh/documents use Plus.
+    // Artifact, external, history and empty panes close directly; terminals, web, boards and demos use Plus.
     $('[data-act="close"]', this.el).hidden = panes.length < 2 || mesh || isWeb || isBoard || isDemo;
+    this.artifactsPanel?.revalidate();
     const webBack = isWeb && this.nextWebBack();
     const frameBack = isWeb && this.frameHistoryDepth > 0;
     const back = this.back && find(this.back);
@@ -4113,7 +4170,7 @@ async function describeWeb(target, base, opts = {}) {
   const bases = Array.isArray(base) ? base : base ? [base] : [];
   const { path, line } = splitLine(target);
   const r = await requestLocal("/api/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: path, base: bases[0], bases }) });
-  if (!r.ok) { flash(serverText(await r.text())); return null; }
+  if (!r.ok) { flash(serverText(await r.text()) || t("transport.documentFailed")); return null; }
   const d = await r.json();
   const id = `web:${d.target}`;
   // a re-signed document keeps what the page learned about it: whether it is watched, and where it was scrolled
@@ -4133,15 +4190,32 @@ async function describeWeb(target, base, opts = {}) {
 // web pane, a new column, or the rightmost other pane.
 function placeWeb(w, anchor) {
   const same = panes.find((q) => q.id === w.id);
-  if (same) return same;
+  const requested = documentMode() === "request";
+  const shared = requested && (narrow() || workspaceGroups.length >= MAX_PANES);
+  let p = panes.find((q) => isAdjacentPane(q.id));
+  const newColumn = !anchor && !p && workspaceGroups.length < MAX_PANES && !narrow();
+  if (requested || same || newColumn) {
+    const keep = active;
+    if (same) {
+      if (requested) same.group.select(same, narrow() || same.group === keep?.group);
+      return same;
+    }
+    if (shared) {
+      // Keep the terminal mounted while its channel serves the new tab.
+      const origin = anchor || keep;
+      if (origin) return origin.conn ? addTab(origin.group, null, narrow() || origin.group === keep?.group) : origin;
+    } else if (newColumn) {
+      p = addPane();
+      setActive(keep);
+    } else if (requested) {
+      const target = anchor ? placeNextTo(anchor) : p;
+      if (target && target.group.selected !== target)
+        target.group.select(target, target.group === keep?.group);
+      if (target) return target;
+    }
+  }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
   if (anchor) return placeNextTo(anchor);
-  let p = panes.find((q) => isAdjacentPane(q.id));
-  if (!p && workspaceGroups.length < MAX_PANES && !narrow()) {
-    const keep = active;
-    p = addPane();
-    setActive(keep);
-  }
   return p || [...panes].reverse().find((q) => q !== active) || active;
 }
 
@@ -4189,6 +4263,51 @@ function openBoard(sessionId = active?.id) {
   pane.show(board.id, true);
   if (narrow()) setActive(pane);
   else active?.focus();
+}
+
+// Use the workspace's columns and tabs, retaining the live terminal at every width.
+function openSessionArtifacts(reference) {
+  if (localActionUnavailable()) return;
+  const session = artifactSession(reference);
+  if (!session) return flash(t("artifacts.stale"));
+  if (projecting) setProjects(false);
+  const scope = { name: session.name, created: session.created };
+  const id = `session-artifacts:${JSON.stringify([scope.name, scope.created])}`;
+  let pane = panes.find((p) => p.id === id);
+  let anchor = panes.find((p) => p.id === session.id);
+  if (!anchor) {
+    if (pane) {
+      const column = workspaceGroups.indexOf(pane.group);
+      const adjacent = workspaceGroups[column - 1] ?? workspaceGroups[column + 1];
+      anchor = workspaceGroups.length < MAX_PANES
+        ? addPane(null, panes.indexOf(pane.group.tabs[0]))
+        : addTab(adjacent);
+    } else {
+      anchor = panes.find((p) => !p.id && !p.layoutTarget) ??
+        (active ? addTab(active.group) : addPane(null));
+    }
+    if (!anchor) return flash(t("pane.noneAvailable"));
+    anchor.show(session.id);
+  }
+  if (anchor.group !== pane?.group) anchor.group.select(anchor, false);
+  if (pane) {
+    if (pane.artifactsPanel) void pane.artifactsPanel.reload();
+    else pane.show(id);
+  } else {
+    const column = workspaceGroups.indexOf(anchor.group);
+    const next = workspaceGroups[column + 1];
+    if (workspaceGroups.length < MAX_PANES) {
+      pane = addPane(null, next ? panes.indexOf(next.tabs[0]) : panes.length);
+    } else {
+      const adjacent = next ?? workspaceGroups[column - 1];
+      pane = addTab(adjacent ?? anchor.group);
+    }
+    if (!pane) return flash(t("pane.noneAvailable"));
+    artifactPanes.set(id, { id, kind: "session-artifacts", session: scope, sessionId: session.id, sessionLabel: label(session) });
+    pane.show(id);
+  }
+  setActive(pane, true);
+  pane.artifactsPanel?.root.focus({ preventScroll: true });
 }
 
 const demoCatalogUrl = (session) => `/api/demo-scene/${encodeURIComponent(session.name)}/catalog?created=${encodeURIComponent(session.created)}`;
@@ -4775,6 +4894,7 @@ function updateKeys() {
 
 function paneKind(p) {
   if (isContextualDiffPane(p.id)) return "contextual-diff";
+  if (isArtifactPane(p.id)) return "session-artifacts";
   if (isDemoPane(p.id)) return "demo";
   if (isBoardPane(p.id)) return "board";
   if (isHist(p.id)) return "diff";
@@ -4784,10 +4904,13 @@ function paneKind(p) {
 
 // The displayed name of a pane kind (paneKind itself is a stored identifier).
 const PANE_KIND_KEYS = {
-  "contextual-diff": "pane.kind.contextualDiff", demo: "pane.kind.demo", board: "pane.kind.board",
+  "session-artifacts": "artifacts.title", "contextual-diff": "pane.kind.contextualDiff", demo: "pane.kind.demo", board: "pane.kind.board",
   diff: "pane.kind.diff", document: "pane.kind.document", terminal: "pane.kind.terminal",
 };
 function paneKindLabel(p) { return t(PANE_KIND_KEYS[paneKind(p)]); }
+function paneTabName(p) {
+  return artifactPanes.get(p.id)?.sessionLabel || $(".p-name", p.el).textContent;
+}
 
 class WorkspaceGroup {
   constructor() {
@@ -4838,8 +4961,8 @@ class WorkspaceGroup {
       b.setAttribute("aria-selected", String(p === this.selected));
       b.setAttribute("aria-controls", panelId);
       b.tabIndex = p === this.selected ? 0 : -1;
-      b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newPane") });
-      b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newShort") });
+      b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: paneTabName(p) || t("pane.newPane") });
+      b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: paneTabName(p) || t("pane.newShort") });
       p.el.setAttribute("aria-label", b.textContent);
       b.addEventListener("click", () => this.select(p));
       b.addEventListener("keydown", (e) => {
@@ -4897,13 +5020,14 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
-function addTab(group, id = null) {
+/** @param {WorkspaceGroup | null | undefined} group */
+function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
   panes.push(p);
   group.add(p);
   layout();
-  group.select(p);
+  group.select(p, activate);
   saveLayout();
   if (id && (find(id) || isHist(id))) p.show(id);
   return p;
@@ -5157,16 +5281,18 @@ matchMedia("(max-width: 760px)").addEventListener("change", () => {
 
 function saveLayout() {
   if (restoringWorkspace) return;
-  const ephemeral = (id) => isContextualDiffPane(id) || isDemoPane(id);
+  const ephemeral = (id) => isContextualDiffPane(id) || isDemoPane(id) || isArtifactPane(id);
   const retainedBack = (p) => ephemeral(p.back) ? undefined : p.back || undefined;
   const descriptor = (p) => {
+    if (isArtifactPane(p.id)) return null;
     if (p.layoutTarget) return { id: p.layoutTarget, kind: p.layoutType || "terminal" };
     if (!ephemeral(p.id)) return { id: p.id, kind: paneKind(p), back: retainedBack(p) };
     // A phone diff temporarily replaces its terminal view. Reload restores that
     // prior view, never the ephemeral diff id, capability, binding or text.
     return p.back && find(p.back) ? { id: p.back, kind: paneKind({ id: p.back }) } : { id: null, kind: "terminal" };
   };
-  const v1 = { active: ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null, columns: workspaceGroups.map((g) => ({
+  const artifactSource = artifactPanes.get(active?.id)?.sessionId;
+  const v1 = { active: artifactSource ?? (ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null), columns: workspaceGroups.map((g) => ({
     grow: parseFloat(g.el.style.flexGrow || 1), active: Math.max(0, g.tabs.filter((p) => descriptor(p)).indexOf(g.selected)),
     tabs: g.tabs.map(descriptor).filter(Boolean),
   })).filter((g) => g.tabs.length) };
@@ -5812,7 +5938,7 @@ function syncAccountBadges(skipHeld = false) {
 }
 
 function sessionLocation(s) {
-  return s.kind === "mesh" ? `${s.name} · ${short(s.cwd)}` : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
+  return s.kind === "mesh" ? ClientPresentation.sessionLocation({name: s.name, directory: short(s.cwd)}) : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
 }
 
 function sessionStatusHtml(s, st) {
@@ -6098,8 +6224,14 @@ function renderList(completedDrop = false) {
     return;
   }
   const q = $("#filter").value.trim().toLowerCase();
-  const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
+  const match = (s) => !q || ClientPresentation.sessionSearch({
+    label: label(s), name: s.name, directory: s.cwd, folder: s.folder,
+    agent: s.agent?.type || s.known_agent,
+  }, [s.aliases, s.cmd, s.known_agent, s.agent?.last, s.agent?.said].flat()).includes(q);
   const all = [...data.mesh, ...data.external];
+  const remoteCount = document.querySelectorAll(".account-runner-session-menu li button").length;
+  const sessionCount = document.body.classList.contains("public-account-auth-enabled") && remoteCount
+    ? remoteCount : all.length + remoteCount;
   const by = (st) => all.filter((s) => state(s) === st);
   const waiting = by("wait").sort((x, y) => (x.agent.since || 0) - (y.agent.since || 0));   // oldest wait first
   const unread = by("unread").sort((x, y) => lastSeen(y) - lastSeen(x));
@@ -6112,12 +6244,13 @@ function renderList(completedDrop = false) {
     mesh: shownMesh().filter(match), external: data.external.filter(match) };
   drawList();
   if (tab === "live") {
-    const parts = [t("list.foot.sessions", { n: all.length }), t("list.foot.active", { n: working.length })];
+    const parts = [t("list.foot.sessions", { n: sessionCount })];
+    if (!remoteCount) parts.push(t("list.foot.active", { n: working.length }));
     if (waiting.length) parts.push(t("list.foot.waiting", { n: waiting.length }));
     if (unread.length) parts.push(t("list.foot.unread", { n: unread.length }));
     $("#foot").textContent = parts.join(" · ");
   }
-  $("#n-live").textContent = all.length;
+  $("#n-live").textContent = sessionCount;
   showTodoCount(waiting.length + unread.length);
   if (pendingListRender && renderedActiveOrder !== null && activeOrder !== renderedActiveOrder) {
     const message = t("list.activeOrderUpdated");
@@ -6890,7 +7023,9 @@ function reloadHolds() {
   for (const pane of panes) {
     const count = [...pane.inputAcks.values()].reduce((sum, entry) => sum + entry.input.pendingBytes, 0);
     if (count) add("input-ack", t("reload.hold.inputAck", { count }), pane);
-    if ([...pane.inputAcks.values()].some((entry) => entry.lease?.dirty))
+    // During replay a key can still be queued before the ACK actor sees it.
+    if (pane.conn?.queuedHumanInput?.length || pane.conn?.activeHumanInput || pane.conn?.flushingHumanInput ||
+        [...pane.inputAcks.values()].some((entry) => entry.lease?.dirty))
       add("input-draft", t("reload.hold.inputDraft"), pane);
     if (pane.recoveredComposeDraft?.text) add("input-draft", t("reload.hold.inputDraft"), pane.recoveredComposeDraft);
     if (pane.recoveredLineDrafts?.size) add("input-draft", t("reload.hold.inputDraft"), pane.recoveredLineDrafts);
@@ -7082,19 +7217,34 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle) => {
     try {
-      const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
+      const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
           ...(reviewedDetails ? { reviewed_details: true } : {}),
+          ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
+      let response = await decide();
+      let polls = 0;
+      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+        await response.json().catch(() => null);
+        // The decision was accepted. Stop observing it without offering another launch.
+        if (polls >= 20) {
+          flash(t("paneActions.sessionRequest.launchPending"), 8000);
+          return "settled";
+        }
+        polls++;
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await decide();
+      }
       if (response.ok) {
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
+        if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
@@ -7767,8 +7917,30 @@ let remoteDiscoveryRead = null;
 const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
-  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
-whenTranslated(() => remoteRunnerDiscovery.retranslate());
+  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000, {
+    show() {
+      // The inventory arrived after the fingerprint check. Dismiss its non-modal receipt.
+      document.querySelector("dialog.public-runner-pairing[open]:not(:modal)")?.close();
+      $("#btn-sessions").click();
+      setTab("live");
+      // Let the originating Account click finish before opening the drawer.
+      if (narrow()) setTimeout(() => {
+        if (document.querySelector(".account-runner-session-menu") && !accounting) openMobileSessions();
+      }, 0);
+    },
+    recover() { setAccount(true); },
+    refresh() { return refresh(); },
+    open(target) {
+      const row = data.mesh.find(s => s.id === target.name && s.name === target.name && s.created === target.created);
+      if (!meshTransportOpen || meshStopped || !row || !rowAuthoritative(row)) return false;
+      $("#btn-sessions").click();
+      setTab("live");
+      openSession(row.id, { focus: false });
+      if (narrow()) closeMobileSessions(false);
+      return true;
+    },
+    finished(selected) { renderLists(); if (selected && narrow()) closeMobileSessions(false); }
+  });
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
   const key = event.detail?.key;
@@ -7777,10 +7949,12 @@ window.addEventListener('mesh-public-auth-status', event => {
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(key);
 });
-whenTranslated(() => {
+// Hosted Account can finish sign-in before the catalog and before any terminal transport opens.
+void MeshI18n.ready.then(() => {
+  remoteRunnerDiscovery.retranslate();
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(publicAccountAuthStatusKey);
-});
+}, () => {});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
   if (!document.body.classList.contains('public-account-auth-enabled'))
@@ -7792,7 +7966,9 @@ window.addEventListener('mesh-login-ready', event => {
   }
   remoteDiscoveryRead = event.detail.readDiscovery;
   remoteRunnerDiscovery.signedIn(typeof event.detail.selectRegistration === 'function'
-    ? event.detail.selectRegistration : undefined);
+    ? event.detail.selectRegistration : undefined,
+    typeof event.detail.attachment?.read === 'function' && typeof event.detail.attachment.requestId === 'string'
+      ? event.detail.attachment : undefined, event.detail.attachmentAttempt);
   showRemoteAccountSession(true);
 });
 window.addEventListener('mesh-login-ended', () => {
@@ -7802,7 +7978,11 @@ window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
     remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
-window.addEventListener('mesh-runner-reload-required', () => remoteRunnerDiscovery.requireReload());
+window.addEventListener('mesh-account-expired', () => setAccount(true));
+window.addEventListener('mesh-runner-reload-required', () => {
+  remoteRunnerDiscovery.requireReload();
+  if (document.body.classList.contains("public-account-auth-enabled")) setAccount(true);
+});
 
 // The listing loader returns a LoadOutcome
 // (static/single-flight-poller.ts); a failure or a refusal is never an observed empty snapshot.
@@ -8518,7 +8698,7 @@ function renderMobilePanels() {
     const choose = document.createElement("button");
     choose.className = "btn";
     choose.type = "button";
-    choose.textContent = `${paneKindLabel(pane)} · ${$(".p-name", pane.el).textContent || t("pane.newShort")}`;
+    choose.textContent = `${paneKindLabel(pane)} · ${paneTabName(pane) || t("pane.newShort")}`;
     choose.addEventListener("click", () => { closeMobilePanels(); revealMobileSessions(); setActive(pane, true); mobilePanelsButton.focus({ preventScroll: true }); });
     row.append(choose);
     const identity = document.createElement("small");
@@ -9131,7 +9311,7 @@ function setExplorer(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
   exploring = on;
@@ -9155,6 +9335,10 @@ $("#btn-explore").addEventListener("click", () => setExplorer(!exploring));
 // the session marker (tickSessionMarker): it loads the work view's bundle after the first listing and reads the
 // tracker at most once a minute, and a failure shows nothing.
 let projecting = false;
+let remoteProjects = null;
+function endRemoteProjects(event) {
+  if (remoteProjects === event.currentTarget) setProjects(false);
+}
 let projectsReturnFocus = null;
 document.addEventListener('focusin', event => {
   if (!projecting && event.target instanceof HTMLElement && event.target.closest('#panes,#keys,#line')) projectsReturnFocus = event.target;
@@ -9178,6 +9362,8 @@ async function loadProjectsModule() {
     if (!projecting || issue !== projectsGeneration || !localMeshEffectsAllowed()) return;
     projectsController ||= module.mountProjectWorkspace({ root: $("#projects-root"), sidebar: $("#project-sidebar-list"),
       request: requestLocal, translate: t, availability: (ready) => { if (projecting) $("#btn-new").disabled = !ready; },
+      liveSession: (reference) => localMeshEffectsAllowed() && data.mesh.some((row) => row.name === reference.name && row.created === reference.created),
+      openSessionTools: (reference, current) => { if (current()) openSessionArtifacts(reference); },
       mountArtifact: (root) => module.mountProjects({ root, request: requestLocal, translate: t,
         readPath: () => store.get("projects.path", ""), writePath: (path) => store.set("projects.path", path), origin: location.origin }) });
     projectsController.open();
@@ -9259,6 +9445,7 @@ async function loadWorkView() {
     workController ||= module.mountWorkView({ root: $("#work-root"), rail: $("#work-rail"), onRailChoice: closeDrawerAfterChoice,
       request: requestLocal, translate: t, documents: meshContext.capabilities.documents,
       onLegacy: () => setLegacyProjects(true, true),
+      onOpenSessionArtifacts: openSessionArtifacts,
       onOpenQuestions: (count) => showOpenQuestions(count, module.counterText(count)) });
     const target = pendingWorkTarget ?? undefined;
     pendingWorkTarget = null;
@@ -9362,6 +9549,31 @@ function openSessionQuestions(id) {
   if (!projecting) pendingWorkTarget = null;   // the view did not open: the target is not kept for a later opening
 }
 function setProjects(on) {
+  const workspace = document.querySelector('.account-runner-session-menu[data-workspace]');
+  if (workspace && !projecting) {
+    if (on) {
+      endDirectLine();
+      if (accounting) setAccount(false);
+      if (flowing) setFlow(false);
+      if (exploring) setExplorer(false);
+      if (managing) setManagement(false);
+      if (tab !== "live" || $("#list").hidden) setTab("live");
+      if (narrow()) openMobileSessions();
+    }
+    if (on && remoteProjects !== workspace) {
+      remoteProjects = workspace;
+      // Reusing the listener avoids accumulating a closure on every tab change.
+      workspace.addEventListener("mesh-workspace-end", endRemoteProjects, {once: true});
+    }
+    if (!on) remoteProjects = null;
+    workspace.dispatchEvent(new CustomEvent("mesh-workspace-view", {detail: on ? "projects" : "sessions"}));
+    for (const id of ["projects", "sessions"]) {
+      const current = on === (id === "projects");
+      $("#btn-" + id).classList.toggle("on", current);
+      $("#btn-" + id).setAttribute("aria-pressed", String(current));
+    }
+    return;
+  }
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
@@ -9413,7 +9625,7 @@ $("#btn-projects").addEventListener("click", () => setProjects(true));
 function setAccount(on) {
   if (accounting === on) return;
   endDirectLine();
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
@@ -9638,7 +9850,7 @@ function setManagement(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && flowing) setFlow(false);
   managing = on;
@@ -9659,7 +9871,7 @@ async function setFlow(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   flowing = on;
@@ -9822,7 +10034,7 @@ async function uploadFiles(files, record) {
           batch.finish(index, { error: t("upload.httpError", { status: response.status, message: serverText(await response.text()) }) });
         } else {
           const body = await response.json();
-          batch.finish(index, typeof body?.path === "string" && body.path
+          batch.finish(index, body?.committed === true ? { committed: true } : typeof body?.path === "string" && body.path
             ? { path: body.path } : { error: t("upload.noPath") });
         }
       } catch (error) { batch.finish(index, { error: t("upload.failed", { message: error?.message || error }) }); }
@@ -10823,6 +11035,7 @@ function renderComposeUpload(record) {
   for (const item of record.batch.items) {
     const li = document.createElement("li");
     const status = item.status === "uploaded" ? t("upload.item.stored", { path: item.path })
+      : item.status === "stored" ? t("upload.savedWithoutPath")
       : item.status === "error" ? t("upload.item.failed", { error: item.error })
         : item.status === "skipped" ? t("upload.item.skipped") : t("upload.item.waiting");
     li.textContent = t("upload.item.line", { name: item.name, status });
@@ -12261,7 +12474,7 @@ function hashWantedPanes(saved) {
   const fromHash = hashPaneIds(location.hash)
     .filter((id) => localMeshEffectsAllowed() || find(id)?.kind === "mesh")
     .filter((id) => !isWebPane(id) || id.startsWith("web:/") || known.has(id))
-    .filter((id) => !isDemoPane(id))
+    .filter((id) => !isDemoPane(id) && !isArtifactPane(id))
     .filter((id) => !isBoardPane(id) || !!data.mesh.find((s) => s.id === id.slice(6)));
   return fromHash.some(Boolean) ? fromHash.map((id) => ({ id, back: saved.find((w) => w.id === id)?.back })) : null;
 }
@@ -12596,6 +12809,55 @@ async function startMesh(context) {
   return Object.freeze({
     refresh,
     dispose: disposeLocalPage,
+    ...(document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') &&
+        document.body.classList.contains("public-account-auth-enabled") ? {
+      canLeaveAfterLoss() {
+        return meshPageSuspended && !meshPageFinal && !meshStopped && !reloadHolds().length;
+      },
+      canSwitch() {
+        if (!localMeshEffectsAllowed() || meshPageFinal) return false;
+        const hold = reloadHolds()[0];
+        if (hold) flash(hold.label);
+        return !hold;
+      },
+      suspendForSwitch() {
+        meshTransportUnsubscribe?.();
+        meshTransportUnsubscribe = null;
+        suspendLocalPage();
+        // Each replacement bridge starts its own ACK sequence. A pane can
+        // outlive the bridge, including when another tab was active at switch.
+        for (const pane of panes) {
+          for (const [key, entry] of pane.inputAcks) {
+            if (entry.input.pendingBytes || entry.lease?.dirty || entry.input.retainedConnection) continue;
+            entry.lease?.retire();
+            pane.inputAcks.delete(key);
+            pane.inputLeases.delete(key);
+            if (pane.inputAck === entry.input) pane.inputAck = null;
+            if (pane.inputLease === entry.lease) pane.inputLease = null;
+          }
+        }
+        meshPageCache.bindings = [];
+        disposeTransport();
+        meshTransportOpen = false;
+      },
+      async replaceForSwitch(options) {
+        const next = MeshPaneActions.transport.checkTransport(options.transport);
+        const current = () => meshPageSuspended && !meshStopped && !meshPageFinal && meshTransportDisposed;
+        const caps = snapshotCapabilities(next.capabilities);
+        if (!current() || options.storagePrefix !== context.storagePrefix ||
+            JSON.stringify(caps) !== JSON.stringify(capabilities)) throw new Error("runner_switch_scope");
+        await next.open();
+        if (!current()) throw new Error("runner_switch_closed");
+        meshContext = Object.freeze({...meshContext, transport: next, capabilities: caps});
+        meshTerminalTransportGone = false;
+        meshTransportDisposed = false;
+        meshTransportOpen = true;
+        meshTransportUnsubscribe = next.onUnavailable(transportUnavailable);
+        await resumeLocalPage();
+        if (!localMeshEffectsAllowed()) throw new Error("runner_switch_closed");
+      },
+    } : {}),
+
   });
 }
 
@@ -12610,12 +12872,21 @@ function transportUnavailable() {
   disposeLocalPage();
 }
 globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions,
-  selectRunnerSession: (runner, sessions, signal) => remoteRunnerDiscovery.selectRunnerSession(runner, sessions, signal) });
+  resumeRunner: remoteRunnerDiscovery.resumeRunner,
+  selectRunnerSession: remoteRunnerDiscovery.selectRunnerSession });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();
 });
-window.addEventListener("pageshow", (event) => {if (event.persisted) void resumeLocalPage();});
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  if (meshContext && document.body.classList.contains("public-account-auth-enabled")) {
+    // The suspended pane closed its single-use terminal. Never attach it again.
+    window.dispatchEvent(new Event("mesh-runner-ui-unavailable"));
+    return;
+  }
+  void resumeLocalPage();
+});
 // Cached or selected terminal focus must not overtake a newer choice while its socket waited.
 document.addEventListener("focusin", () => { meshCacheFocusRevision++; });
 function retirePageInput(preserveDraft = false) {
@@ -12690,7 +12961,7 @@ function suspendLocalPage() {
   syncDictationDraft(); dictation?.suspendForPageCache(); retirePageInput(true);
   inlineDictation?.suspendForPageCache();
   for (const pane of panes) {
-    pane.invalidateActionView(); pane.detach();
+    pane.invalidateActionView(pane.id); pane.detach();
     const binding = bindings.get(pane);
     if (binding) {
       binding.view = pane.actionView;
@@ -12713,6 +12984,7 @@ async function resumeLocalPage() {
   inlineDictation?.resumeFromPageCache(); renderInlineDictation();
   await startInventory(context, true);
   if (!localMeshEffectsAllowed() || meshPageFinal || meshContext !== context || epoch !== meshPageEpoch) return;
+  for (const pane of panes) if (pane.actionKind === "session-artifacts" && !pane.artifactsPanel) pane.show(pane.id);
   if (projecting) openProjectsPresentation();
   if (flowing && flowTurn === flowGeneration) void setFlow(true);
 }
