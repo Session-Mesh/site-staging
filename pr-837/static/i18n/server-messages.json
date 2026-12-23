@@ -972,6 +972,14 @@
     "key": "server.restoreInProgress"
   },
   {
+    "pattern": "^A page restore is in progress for this offer: repeat the page restore, or discard the offer$",
+    "key": "server.pageRestoreInProgress"
+  },
+  {
+    "pattern": "^The session exists; repeat the same request to complete$",
+    "key": "server.restoreCompletionPending"
+  },
+  {
     "pattern": "^A restore of this offer was sent a moment ago and its outcome is unknown: the session may still appear\\. Wait a little, then look at the sessions again$",
     "key": "server.restoreOfferHeld"
   },
@@ -994,6 +1002,22 @@
   {
     "pattern": "^agent mail not transferred \\(kept for the old identity\\)$",
     "key": "server.mailNotTransferred"
+  },
+  {
+    "pattern": "^forge watches not transferred \\(kept for the old identity\\)$",
+    "key": "server.forgeWatchNotTransferred"
+  },
+  {
+    "pattern": "^The conversation cannot be resumed and may have forge watches\\. The restore offer and watches are kept; restore the conversation or discard the offer\\. You can open a separate shell\\.$",
+    "key": "server.restoreWatchNeedsConversation"
+  },
+  {
+    "pattern": "^Restore storage is unreadable; the offer is kept\\. Try again after repairing the storage\\.$",
+    "key": "server.restoreStorageUnreadable"
+  },
+  {
+    "pattern": "^forge watches and agent mail not transferred \\(kept for the old identity\\)$",
+    "key": "server.forgeWatchAndMailNotTransferred"
   },
   {
     "pattern": "^mail expired: agent mail is kept 24 hours after the loss; none was found for this session$",
@@ -1426,5 +1450,13 @@
   {
     "pattern": "^Review the session title in an updated Mesh page before approving$",
     "key": "server.reviewSessionTitle"
+  },
+  {
+    "pattern": "^Review the session list folder in an updated Mesh page before approving$",
+    "key": "server.reviewSessionListFolder"
+  },
+  {
+    "pattern": "^Session list folder no longer exists: (?<folder>.+)$",
+    "key": "server.sessionListFolderGone"
   }
 ]
