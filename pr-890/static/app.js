@@ -138,6 +138,17 @@ const store = {
 };
 
 let data = { mesh: [], external: [], home: "" };
+let mobileSessionFilter = "all";
+/** @type {{type: string, id: string}|null} */
+let mobileRequestedDecision = null;
+/** @param {string} type @param {string} id */
+function canChooseDecision(type, id) {
+  return !narrow() || (mobileRequestedDecision?.type === type && mobileRequestedDecision.id === id);
+}
+/** @param {string} type @param {string} id */
+function consumeDecision(type, id) {
+  if (canChooseDecision(type, id) && narrow()) mobileRequestedDecision = null;
+}
 const ClientPresentation = MeshPaneActions.clientPresentation;
 let clientCatalogue = null;
 // The session list's progressive loading (static/sessions-progress.ts). Until the server's first
@@ -157,7 +168,10 @@ let ctrlArmed = false;
 let copyNoticeAt = null;   // when the "copy blocked" notice was last shown (see noteCopyBlocked)
 // An input that ends the program's line (Enter, ^C, ^D): the input lease is clean again after it.
 const completesInput = (str) => str === "\r" || str === "\x03" || str === "\x04";
-let lineDirect = null;   // phone direct writing: { pane, conn, session } (see "phone input line")
+/** @type {{pane: any, conn: any, session: string, heldInputType?: string}|null} */
+let lineDirect = null;   // phone direct writing (see "phone input line")
+/** @typedef {{pane: any, name: string, created: number, entry: any}} RecoveredPhoneDraft */
+/** @type {RecoveredPhoneDraft|null} */
 let recoveredLineTarget = null;
 let fontSize = store.get("font", touch ? 12 : 13.5);
 const folded = new Set(store.get("folded", []));
@@ -450,8 +464,12 @@ const panes = [];
 // of its terminal/iframe: a group merely reparents already mounted panes and
 // toggles which one is visible.  In particular, switching tabs must never call
 // Pane.show(), which would detach a live terminal connection.
+/** @type {WorkspaceGroup[]} */
 const workspaceGroups = [];
 let nextGroup = 1;
+// Pane's transport and view members are incrementally typed in the actions
+// modules. The existing dynamic JS pane remains the adapter at this boundary.
+/** @type {any} */
 let active = null;
 // Legacy copies in progress: their temporary focus move concerns every pane, since the focus may
 // have been on another pane (whose xterm would report the loss) when the write was rejected.
@@ -2903,10 +2921,10 @@ class Pane {
 
   show(id, force = false, opts = {}) {
     if (!localMeshEffectsAllowed()) return;
-    if (this === active && this.id !== id) saveRecoveredLine();
     if (isHist(id)) return this.showHist(id, force);
     const s = find(id);
     if (!s) return;
+    if (this === active && this.id !== id) savePhoneLine();
     this.cachedTerminalMoveBlockedId = null;
     const frame = $(".web", this.el);
     const src = documentFrameSource(s);
@@ -3049,6 +3067,7 @@ class Pane {
   // a past session: its card, fetched with the long fields (summary…)
   async showHist(id, force = false) {
     if (localActionUnavailable()) return;
+    if (this === active && this.id !== id) savePhoneLine();
     if (force || this.id !== id || this.actionKind !== "history") this.invalidateActionView();
     this.actionKind = "history";
     if (this.id !== id) leaveSeen(this.id);
@@ -3099,7 +3118,7 @@ class Pane {
   }
 
   clear(persist = true) {
-    if (this === active) saveRecoveredLine();
+    if (this === active) savePhoneLine();
     this.invalidateActionView();
     this.cachedTerminalMoveBlockedId = null;
     this.actionKind = "empty";
@@ -3258,7 +3277,10 @@ class Pane {
       backBtn.title = t("pane.back.to", { name: label(back) });
       backBtn.setAttribute("aria-label", t("pane.back.to", { name: label(back) }));
     }
-    if (this === active) syncMobileRawScrollAction();
+    if (this === active) {
+      syncMobileRawScrollAction();
+      syncMobileSessionTitle();
+    }
     observePaneActions(this);
     this.paneMenu.refresh();
     this.group?.render();
@@ -3632,11 +3654,24 @@ class Pane {
   attach(name, opts = {}) {
     if (localActionUnavailable()) return;
     const session = find(name);
+    const previousConnection = this.conn;
+    if (this === active && previousConnection && previousConnection.name === name &&
+        Number.isFinite(previousConnection.created) && Number.isFinite(session?.created) &&
+        previousConnection.created !== session.created) {
+      retirePhoneDraft(this, "line.draftTargetChanged");
+    }
     if (recoveredLineTarget?.pane === this &&
         (recoveredLineTarget.name !== name || recoveredLineTarget.created !== session?.created)) {
       saveRecoveredLine();
     }
-    this.detach();
+    // The first observed listing can identify a pane or upgrade its cached
+    // ACK binding. Keep Enter only for that pane's original session.
+    const preserveHeldLine = "refreshBinding" in opts && opts.refreshBinding === true &&
+      previousConnection && previousConnection.name === name &&
+      Number.isFinite(session?.created) && session.created > 0 &&
+      (previousConnection.created == null || previousConnection.created === session.created) &&
+      rowAuthoritative(session) && linePending?.hold && !lineDictationOrigin;
+    this.detach({preserveHeldLine: !!preserveHeldLine});
     this.inputLease = this.inputLeaseFor(name);
     this.renderRetainedInput();
     // xterm's reset temporarily clears the viewport row height.  If a pending
@@ -3936,8 +3971,12 @@ class Pane {
     };
   }
 
-  detach() {
+  detach({preserveHeldLine = false} = {}) {
     if (!this.conn) return;
+    // The field's text still belongs to this connection. Save before any
+    // detach (including a cached page or an involuntary reconnect), even when
+    // a later attach selects the same name with a different creation time.
+    if (this === active && !preserveHeldLine) savePhoneLine();
     // A recovered editor draft stays in the browser when its terminal closes.
     // Release its reservation while the original transport is still bound.
     const key = `${this.conn.name}\0${this.conn.created}`;
@@ -4170,7 +4209,7 @@ async function describeWeb(target, base, opts = {}) {
   const bases = Array.isArray(base) ? base : base ? [base] : [];
   const { path, line } = splitLine(target);
   const r = await requestLocal("/api/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: path, base: bases[0], bases }) });
-  if (!r.ok) { flash(serverText(await r.text())); return null; }
+  if (!r.ok) { flash(serverText(await r.text()) || t("transport.documentFailed")); return null; }
   const d = await r.json();
   const id = `web:${d.target}`;
   // a re-signed document keeps what the page learned about it: whether it is watched, and where it was scrolled
@@ -4190,15 +4229,32 @@ async function describeWeb(target, base, opts = {}) {
 // web pane, a new column, or the rightmost other pane.
 function placeWeb(w, anchor) {
   const same = panes.find((q) => q.id === w.id);
-  if (same) return same;
+  const requested = documentMode() === "request";
+  const shared = requested && (narrow() || workspaceGroups.length >= MAX_PANES);
+  let p = panes.find((q) => isAdjacentPane(q.id));
+  const newColumn = !anchor && !p && workspaceGroups.length < MAX_PANES && !narrow();
+  if (requested || same || newColumn) {
+    const keep = active;
+    if (same) {
+      if (requested) same.group.select(same, narrow() || same.group === keep?.group);
+      return same;
+    }
+    if (shared) {
+      // Keep the terminal mounted while its channel serves the new tab.
+      const origin = anchor || keep;
+      if (origin) return origin.conn ? addTab(origin.group, null, narrow() || origin.group === keep?.group) : origin;
+    } else if (newColumn) {
+      p = addPane();
+      setActive(keep);
+    } else if (requested) {
+      const target = anchor ? placeNextTo(anchor) : p;
+      if (target && target.group.selected !== target)
+        target.group.select(target, target.group === keep?.group);
+      if (target) return target;
+    }
+  }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
   if (anchor) return placeNextTo(anchor);
-  let p = panes.find((q) => isAdjacentPane(q.id));
-  if (!p && workspaceGroups.length < MAX_PANES && !narrow()) {
-    const keep = active;
-    p = addPane();
-    setActive(keep);
-  }
   return p || [...panes].reverse().find((q) => q !== active) || active;
 }
 
@@ -4843,7 +4899,11 @@ function setActive(p, persist = false) {
     if (persist) saveLayout();
     return;
   }
-  saveRecoveredLine();
+  if (narrow()) {
+    active?.stopGlide?.();
+    active?.preserveReaderViewport();
+  }
+  savePhoneLine();
   // the pane left had the focus outside its textarea (the phone input line, or a control the
   // switch went through); a focused textarea reports its own blur
   if (active?.mounted && document.activeElement !== active.term.textarea) active.reportFocus(false);
@@ -4861,6 +4921,10 @@ function setActive(p, persist = false) {
   if (p?.conn && p.inputAcks) p.renderRetainedInput();
   if (persist) saveLayout();
   updateKeys();
+  if (narrow() && p) requestAnimationFrame(() => {
+    if (active === p) p.restoreReaderViewport();
+  });
+  syncMobileSessionTitle();
   syncMobileRawScrollAction();
   renderLists();
   renderInlineDictation();
@@ -4873,6 +4937,13 @@ function updateKeys() {
   keys.hidden = $("#line").hidden = !visible;
   if (!visible) endDirectLine();
   if (wasHidden && visible) keys.scrollLeft = 0;
+  if (visible) restorePhoneLine();
+}
+
+function syncMobileSessionTitle() {
+  const current = $("#mobile-current-session");
+  current.textContent = active ? paneTabName(active) || "" : "";
+  current.title = current.textContent;
 }
 
 function paneKind(p) {
@@ -4918,6 +4989,10 @@ class WorkspaceGroup {
   }
   select(p, activate = true) {
     if (!this.tabs.includes(p)) return;
+    if (narrow() && this.selected && this.selected !== p) {
+      this.selected.stopGlide?.();
+      this.selected.preserveReaderViewport();
+    }
     for (const q of this.tabs) if (q !== p) cancelInlineCapture(q);
     this.selected = p;
     for (const q of this.tabs) q.el.classList.toggle("tab-hidden", q !== p);
@@ -5003,13 +5078,14 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
-function addTab(group, id = null) {
+/** @param {WorkspaceGroup | null | undefined} group */
+function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
   panes.push(p);
   group.add(p);
   layout();
-  group.select(p);
+  group.select(p, activate);
   saveLayout();
   if (id && (find(id) || isHist(id))) p.show(id);
   return p;
@@ -5021,12 +5097,23 @@ function layout() {
   // count: a lone pane keeping a 0.6 share from a split would fill only 60%.
   const grows = workspaceGroups.map((g) => parseFloat(g.el.style.flexGrow) || 1);
   const sum = grows.reduce((a, b) => a + b, 0);
-  workspaceGroups.forEach((g, i) => { g.el.style.flexGrow = (grows[i] * workspaceGroups.length) / sum; });
+  workspaceGroups.forEach((g, i) => { g.el.style.flexGrow = String((grows[i] * workspaceGroups.length) / sum); });
   const box = $("#panes");
-  box.replaceChildren();
+  // Keep the surviving groups connected. Reparenting an existing iframe
+  // ancestor resets its document, input and scroll state, even in a tab
+  // unrelated to the one being added or closed.
+  const desired = new Set(workspaceGroups.map(group => group.el));
+  for (const child of Array.from(box.children)) if (!desired.has(child)) child.remove();
+  let next = box.firstElementChild;
+  for (const group of workspaceGroups) {
+    if (group.el !== next) {
+      if (group.el.parentNode === box && typeof box.moveBefore === "function") box.moveBefore(group.el, next);
+      else box.insertBefore(group.el, next);
+    }
+    next = group.el.nextElementSibling;
+  }
   workspaceGroups.forEach((g, i) => {
-    if (i) box.append(makeGrip(workspaceGroups[i - 1], g));
-    box.append(g.el);
+    if (i) box.insertBefore(makeGrip(workspaceGroups[i - 1], g), g.el);
     for (const p of g.tabs) { p.mount(); p.header(); }
     g.render();
   });
@@ -5255,10 +5342,12 @@ let focusedWorkspaceTab = null;
 document.addEventListener("focusin", event => { focusedWorkspaceTab = event.target.closest(".workspace-tabs"); });
 matchMedia("(max-width: 760px)").addEventListener("change", () => {
   if (!narrow() && mobileActionsSheet.open) mobileActionsSheet.close();
+  if (!narrow() && mobilePanelsSheet.open) mobilePanelsSheet.close();
   if (narrow() && (document.activeElement?.closest(".singleton .workspace-tabs")
       || document.activeElement === document.body && focusedWorkspaceTab?.closest(".singleton"))) $("#btn-mobile-panels").focus({ preventScroll: true });
   for (const p of panes) p.header();
   syncMobileChrome();
+  renderList();
 });
 
 function saveLayout() {
@@ -5275,7 +5364,7 @@ function saveLayout() {
   };
   const artifactSource = artifactPanes.get(active?.id)?.sessionId;
   const v1 = { active: artifactSource ?? (ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null), columns: workspaceGroups.map((g) => ({
-    grow: parseFloat(g.el.style.flexGrow || 1), active: Math.max(0, g.tabs.filter((p) => descriptor(p)).indexOf(g.selected)),
+    grow: parseFloat(g.el.style.flexGrow || "1"), active: Math.max(0, g.tabs.filter((p) => descriptor(p)).indexOf(g.selected)),
     tabs: g.tabs.map(descriptor).filter(Boolean),
   })).filter((g) => g.tabs.length) };
   store.set("workspace.v1", v1); // retained until all installed clients understand v2
@@ -5822,7 +5911,7 @@ function pinnedHtml(query) {
         <div class="pin-actions">
           <button type="button" class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button>
           ${persistsInBrowser() ? `<button type="button" class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-pressed="${scope === "shared"}" aria-label="${esc(t("pins.shareAcrossDevices", { label: shownLabel }))}" title="${esc(changeLabel)}">
-            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/></svg></span>
+            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9M3 3v6h6"/><path d="M4 13a8 8 0 0 0 14 5l3-3M21 21v-6h-6"/></svg></span>
           </button>` : ""}
         </div>
       </div>`;
@@ -5927,6 +6016,7 @@ function sessionStatusHtml(s, st) {
   return STATE_TEXT[st] ? `<span class="st ${st}">${esc(t(STATE_TEXT[st]))}${st === "wait" && s.agent.since ? ` · ${esc(ago(s.agent.since))}` : ""}</span> · ` : "";
 }
 
+/** @param {{todo?: boolean}} [opts] */
 function itemHtml(s, opts = {}) {
   const a = s.agent;
   // A Mesh-launched CLI can be known even when it has no transcript/status or
@@ -5952,7 +6042,7 @@ function itemHtml(s, opts = {}) {
     : voice ? MeshPaneActions.dictationLabel(voice.state) : "";
   const voiceBadge = voice?.outstanding ? `<span class="dictation-label" data-state="${esc(voice.state)}">${esc(voiceLabel)}</span>` : "";
   const rowBadge = rowSt === "ready" ? "" : `<span class="row-state ${rowSt}">${esc(t(`sessions.row.${rowSt}`))}</span>`;
-  const row = `<button class="item ${here ? "sel" : shown ? "shown" : ""}${s.folder ? " in-folder" : ""}${mine ? ` ${st}` : ""}${rowSt === "ready" ? "" : ` row-${rowSt}`}" data-id="${esc(s.id)}"${opts.todo ? "" : drag}>
+  const row = `<button class="item ${here ? "sel" : shown ? "shown" : ""}${s.folder ? " in-folder" : ""}${mine ? ` ${st}` : ""}${rowSt === "ready" ? "" : ` row-${rowSt}`}" data-id="${esc(s.id)}"${here ? ' aria-current="true"' : ""}${opts.todo ? "" : drag}>
     <div class="top"><span class="dot ${rowSt === "ready" ? st : "pending"}" aria-hidden="true"></span><span class="name">${esc(label(s))}</span>${accountBadgeHtml(s)}${changed ? `<span class="board-badge" aria-label="${esc(t("list.boardModified"))}" title="${esc(t("list.boardModified"))}"></span>` : ""}${readers ? `<span class="tag local-readers" role="img" aria-label="${esc(readersLabel)}" title="${esc(readersLabel)}">\u{1F441} ${readers}</span>` : ""}${s.pending ? `<span class="tag" title="${esc(t("list.pendingRestart"))}">⏳</span>` : ""}${s.wake_unconfirmed === true ? `<span class="tag wake-unconfirmed" role="img" aria-label="${esc(t("list.wakeUnconfirmed"))}" title="${esc(t("list.wakeUnconfirmed"))}">✉?</span>` : ""}${questionBadgeHtml(s)}${tag}<span class="ago">${esc(ago(lastSeen(s)))}</span></div>
     <div class="meta">${rowBadge}${stText}${esc(where)} ${voiceBadge}</div>
     ${typeof s.notice === "string" && s.notice ? `<div class="last">${esc(t(ClientPresentation.noticeMessage(clientCatalogue, s.notice) || "list.clientNoticeUnavailable"))}</div>` : ""}
@@ -6164,7 +6254,7 @@ let listModel = null;
 // A folder's toolbar holds its inline rename editor: kept like a row while the editor is open.
 const listWindow = Progress.createListWindow({ box: $("#list"), rowSelector: ".item", holderSelector: ".item, .pin-row, .row-wrap, .folder-toolbar",
   editingSelector: "input.rename", idOf: (el) => el.getAttribute("data-id"), escape: esc });
-const LIST_MORPH = { keyAttributes: ["data-pin-key", "data-id", "data-group", "data-folder", "data-folder-head", "data-retry", "data-unpin-id", "data-pin-scope-agent", "data-pin-scope-id",
+const LIST_MORPH = { keyAttributes: ["data-request-id", "data-pin-key", "data-id", "data-group", "data-folder", "data-folder-head", "data-retry", "data-unpin-id", "data-pin-scope-agent", "data-pin-scope-id",
   "data-add-folder", ...Progress.WINDOW_KEY_ATTRIBUTES], isLeaf: (el) => el.tagName === "BUTTON" || el.matches(".pin-row, .row-wrap") };
 const frames = { request: (run) => requestAnimationFrame(run), cancel: (handle) => cancelAnimationFrame(handle) };
 const listBatch = Progress.createFrameBatcher(() => renderLists(), frames);
@@ -6176,6 +6266,18 @@ new ResizeObserver(() => { if (listWindow.windowed()) listScroll.request(); }).o
 function drawList(fromScroll = false) {
   const model = listModel;
   if (!model) return;
+  const filter = narrow() && tab === "live" ? mobileSessionFilter : "all";
+  if (filter !== "all") {
+    const rows = filter === "decisions" ? model.waiting : model.unread;
+    listWindow.setRowCount(rows.length);
+    const next = document.createElement("div");
+    next.innerHTML = (filter === "decisions" ? mobileDecisionHtml(model.q) : "") +
+      rowsHtml("mobile:" + filter, rows, { todo: true });
+    if (!next.childElementCount) next.innerHTML = `<p class="mute">${esc(t("mobile.noMatches"))}</p>`;
+    Progress.morphChildren($("#list"), next, fromScroll ? { ...LIST_MORPH, keep: listWindow.keep } : LIST_MORPH);
+    listWindow.measure();
+    return;
+  }
   const runs = [["st:wait", model.waiting], ["st:unread", model.unread], ["st:busy", model.working], ["mesh", model.mesh], ["", model.external]];
   listWindow.setRowCount(Progress.shownRowCount(runs.map(([key, list]) => ({ size: list.length, folded: folded.has(key) }))));
   const next = document.createElement("div");
@@ -6196,13 +6298,26 @@ function drawList(fromScroll = false) {
 function renderList(completedDrop = false) {
   pinReorder.refresh();
   const provenanceFocus = document.activeElement?.matches("#list .portfolio-provenance summary");
-  const focusedRow = document.activeElement?.closest?.("#list .item, #list .pin-remove");
+  let focusedRow = document.activeElement?.closest?.("#list .item, #list .pin-remove");
+  if (focusedRow instanceof HTMLElement && focusedRow.matches("[data-mobile-decision]")) {
+    const {requestId, mobileDecision} = focusedRow.dataset;
+    if (!pendingMobileDecisions().some(row => row.id === requestId && row.type === mobileDecision)) {
+      $('[data-session-filter="decisions"]').focus({preventScroll: true});
+      focusedRow = null;
+    }
+  }
   const restorePinKey = completedDrop && focusedRow?.matches(".pin-open") ? focusedRow.dataset.pinKey : null;
   const restoreFocusId = completedDrop && !restorePinKey ? focusedRow?.dataset.id : null;
   const retriedId = document.activeElement?.closest?.("#list .row-retry")?.dataset.retry;   // its row may lose the button
   if (listBusy || listPointerHeld || pinReorderBusy || (focusedRow && !completedDrop)) {
     syncAccountBadges();
     pendingListRender = true;
+    if (narrow()) {
+      const all = [...data.mesh, ...data.external];
+      const waiting = all.filter(s => state(s) === "wait").length;
+      const unread = all.filter(s => state(s) === "unread").length;
+      showTodoCount(waiting + unread, waiting, unread);
+    }
     return;
   }
   const q = $("#filter").value.trim().toLowerCase();
@@ -6233,7 +6348,7 @@ function renderList(completedDrop = false) {
     $("#foot").textContent = parts.join(" · ");
   }
   $("#n-live").textContent = sessionCount;
-  showTodoCount(waiting.length + unread.length);
+  showTodoCount(waiting.length + unread.length, waiting.length, unread.length);
   if (pendingListRender && renderedActiveOrder !== null && activeOrder !== renderedActiveOrder) {
     const message = t("list.activeOrderUpdated");
     const status = $("#active-order-status");
@@ -6280,9 +6395,50 @@ const pinReorder = Progress.createPinReorder({
 });
 
 // the count of sessions needing me, where it is seen without opening the menu
-function showTodoCount(n) {
+/** @param {number} n @param {number} waiting @param {number} unread */
+function showTodoCount(n, waiting, unread) {
   document.title = n ? t("list.titleWithCount", { n }) : "Session Mesh";
-  $("#btn-menu").dataset.badge = n || "";
+  const decisions = waiting + pendingMobileDecisions().length;
+  $("#btn-menu").dataset.badge = decisions || "";
+  $("#mobile-count-decisions").textContent = decisions || "";
+  $("#mobile-count-unread").textContent = unread || "";
+  $("#mobile-decision-description").textContent = t("mobile.decisionCount", { n: decisions });
+}
+
+function pendingMobileDecisions() {
+  const listing = /** @type {{sessionRequests?:unknown,agentMailConsent?:unknown,forgeWatchRequests?:unknown}} */ (data);
+  const rows = [];
+  for (const request of Array.isArray(listing.sessionRequests) ? listing.sessionRequests : []) {
+    if (request && typeof request.id === "string" && ["pending", "claimed"].includes(request.state) &&
+        ["create", "restart", "switch_account", "settings", "assign_folder", "allow_yolo"].includes(request.action) &&
+        typeof request.source?.id === "string") {
+      rows.push({type: "session", id: request.id, name: request.source.id, label: "mobile.sessionRequest"});
+    }
+  }
+  for (const request of Array.isArray(listing.agentMailConsent) ? listing.agentMailConsent : []) {
+    if (MeshPaneActions.validAgentMailConsentRequest(request))
+      rows.push({type: "mail", id: request.id, name: request.target.id, label: "mobile.mailRequest"});
+  }
+  const watches = MeshPaneActions.listedForgeWatchRequests(listing.forgeWatchRequests, data.mesh);
+  for (const request of Array.isArray(watches) ? watches : []) {
+    rows.push({type: "forge", id: request.id, name: request.recipient.id, label: "mobile.forgeRequest"});
+  }
+  return rows;
+}
+/** @param {string} query */
+function mobileDecisionHtml(query) {
+  return pendingMobileDecisions().filter(row => !query ||
+      `${row.name} ${t(row.label)}`.toLowerCase().includes(query)).map(row =>
+    `<button class="item mobile-decision" data-mobile-decision="${row.type}" data-request-id="${esc(row.id)}"><span>${esc(row.name)}</span><span class="st wait">${esc(t(row.label))}</span></button>`).join("");
+}
+/** @param {string} type @param {string} id */
+function openMobileDecision(type, id) {
+  if (!narrow() || !localMeshEffectsAllowed() || document.querySelector("dialog:modal") ||
+      !pendingMobileDecisions().some(row => row.type === type && row.id === id)) return;
+  mobileRequestedDecision = {type, id};
+  const gate = type === "session" ? sessionRequestGate : type === "mail" ? agentMailConsentGate :
+    type === "forge" ? forgeWatchRequestGate : null;
+  if (gate) void gate.reconsider(id);
 }
 
 // What is read: the sessions on screen while the page is visible — on a phone
@@ -6490,6 +6646,11 @@ $("#list").addEventListener("dblclick", (e) => {
 });
 
 async function onListClick(e) {
+  const decision = e.target.closest("[data-mobile-decision]");
+  if (decision) {
+    openMobileDecision(decision.dataset.mobileDecision, decision.dataset.requestId);
+    return;
+  }
   // while a name is being edited, clicks belong to the editor (a space typed in
   // an input nested in a <button> can fire the button's click)
   if (e.target.closest(".rename") || $("#list input.rename")) return;
@@ -6556,7 +6717,7 @@ function openSession(id, opts = {}) {
   if (projecting) setProjects(false);
   if (exploring) setExplorer(false);
   if (flowing) setFlow(false);
-  document.body.classList.remove("drawer");
+  closeMobileSessions(false);
   // already open in another column: activate that column
   const there = panes.find((p) => p.id === id);
   if (there) {
@@ -6989,7 +7150,7 @@ for (const type of ["keydown", "pointerdown", "pointermove", "touchstart", "whee
 function fieldHoldsText() {
   const focused = document.activeElement;
   const typing = focused?.matches?.("input:not([type=checkbox]):not([type=radio]), textarea") && focused.value !== "";
-  return Boolean(typing || line.value || ctext.value);
+  return Boolean(typing || line.value || ctext.value || phoneDrafts.size);
 }
 
 const reloadStatus = document.createElement("details");
@@ -7001,6 +7162,7 @@ let pendingClientVersion = "";
 
 function reloadHolds() {
   const holds = [];
+  /** @param {string} kind @param {string} label @param {any} [owner] */
   const add = (kind, label, owner = null) => holds.push({ kind, label, owner });
   for (const pane of panes) {
     const count = [...pane.inputAcks.values()].reduce((sum, entry) => sum + entry.input.pendingBytes, 0);
@@ -7178,7 +7340,11 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
   // Only a page the owner can see claims a request; the others leave it pending for that page.
   canAsk: () => document.visibilityState === "visible" && document.hasFocus()
     && document.querySelector("dialog:modal") === null,
-  choose: sessionRequestPrompt.choose,
+  canChoose: id => canChooseDecision("session", id),
+  choose: ask => {
+    consumeDecision("session", ask.id);
+    return sessionRequestPrompt.choose(ask);
+  },
   withdraw: sessionRequestPrompt.withdraw,
   notify: (message) => flash(message),
   claim: async (id, claimNonce) => {
@@ -7204,7 +7370,7 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle, reviewedYolo) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle, reviewedFolder, reviewedYolo) => {
     try {
       const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -7214,11 +7380,12 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
           ...(reviewedDetails ? { reviewed_details: true } : {}),
           ...(reviewedYolo ? { reviewed_yolo: true } : {}),
           ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
+          ...(typeof reviewedFolder === "string" ? { reviewed_folder: reviewedFolder } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
       let response = await decide();
       let polls = 0;
-      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+      while (response.status === 202 && approve && (typeof reviewedTitle === "string" || typeof reviewedFolder === "string")) {
         await response.json().catch(() => null);
         // The decision was accepted. Stop observing it without offering another launch.
         if (polls >= 20) {
@@ -7233,6 +7400,11 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
         if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
+        if (typeof body?.request?.result?.folder_error === "string") flash(t("paneActions.sessionRequest.folderPlacementFailed", { folder: reviewedFolder ?? "" }), 8000);
+        // A folder that disappeared before the launch fails the request: say so rather than stay silent.
+        if (typeof reviewedFolder === "string" && body?.request?.state === "failed" && typeof body.request.result?.error === "string") {
+          flash(serverText(body.request.result.error), 8000);
+        }
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
@@ -7303,6 +7475,7 @@ document.addEventListener("click", event => {
 // withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
 function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision,
   decisionBody = (answer) => ({decision: answer})}) {
+  const type = dialog.id === "dlg-agent-mail-consent" ? "mail" : "forge";
   const prompt = createPrompt(dialog, {
     blocked: () => document.querySelector("dialog:modal") !== null,
     describe,
@@ -7315,7 +7488,11 @@ function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, 
     withdrawn: () => flash(t(keys.withdrawn), 4000),
   });
   return createGate({
-    choose: prompt.choose,
+    canChoose: /** @param {string} id */ (id) => canChooseDecision(type, id),
+    choose: /** @param {import("./agent-mail-consent.ts").ConsentRequest} request @param {import("./agent-mail-consent.ts").ConsentNotice} notice */ (request, notice) => {
+      consumeDecision(type, request.id);
+      return prompt.choose(request, notice);
+    },
     withdraw: prompt.withdraw,
     answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
     decide: async (id, answer, request) => {
@@ -7437,8 +7614,8 @@ const localClientsPanel = MeshPaneActions.createLocalClientsPanel({
   sessions: () => data.mesh.filter((s) => typeof s.name === "string" && typeof s.created === "number")
     .map((s) => ({ name: s.name, created: s.created, label: label(s) })),
   decide: (code, approve) => localClientsAnswer("/api/local-clients/pairing", { code, approve }),
-  grant: (clientId, session, rights) => localClientsAnswer("/api/local-clients/grant",
-    { client_id: clientId, session: { name: session.name, created: session.created }, rights }),
+  grant: (clientId, session, rights, expectedRights) => localClientsAnswer("/api/local-clients/grant",
+    { client_id: clientId, session: { name: session.name, created: session.created }, rights, expected_rights: expectedRights }),
   unpair: (clientId) => localClientsAnswer("/api/local-clients/unpair", { client_id: clientId }),
   reload: () => pollLocalClients(true),
 });
@@ -7495,220 +7672,34 @@ function pollLocalClients(now = false) {
 setInterval(() => { if (localClientsPanel.isOpen) pollLocalClients(true); }, 1000);
 $("#btn-local-clients").addEventListener("click", () => localClientsPanel.open());
 
-const forgeCredentialsPath = "/api/forge-watch/credentials";
-const forgeCredentialsDialog = $("#dlg-forge-watch-credentials");
-const forgeCredentialsEntry = $("#btn-forge-watch-credentials");
-const forgeCredentialsBody = $("#forge-watch-credentials-body");
-const forgeCredentialsStatus = $("#forge-watch-credentials-status");
-const forgeGithubForm = $("#forge-watch-github-form");
-const forgeGithubToken = $("#forge-watch-github-token");
-const forgeCredentialResults = new Map();
-const forgeRejectedCredentialRevisions = new Map();
-const forgeCredentialsNeedingRecovery = new Map();
-let forgeCredentialsView = 0;
-const forgeRenewErrors = new Map([
-  ["invalid_fields", "forgeRenew.invalid"],
-  ["not_found", "forgeRenew.changed"],
-  ["credential_changed", "forgeRenew.changed"],
-  ["renewal_busy", "forgeRenew.busy"],
-  ["github_identity_unverified", "forgeRenew.githubIdentity"],
-  ["github_token_rejected", "forgeRenew.githubRejected"],
-  ["github_account_mismatch", "forgeRenew.githubMismatch"],
-  ["gitlab_shared_credential", "forgeRenew.gitlabShared"],
-  ["gitlab_rotation_rejected", "forgeRenew.gitlabRejected"],
-  ["gitlab_rotation_unknown", "forgeRenew.gitlabRecovery"],
-  ["gitlab_recovery_required", "forgeRenew.gitlabRecovery"],
-  ["gitlab_marker_cleanup_required", "forgeRenew.gitlabMarkerCleanup"],
-  ["credential_write_failed", "forgeRenew.writeFailed"],
-]);
-let forgeCredentialsRead = null, forgeRenewalPending = null, forgeGithubTarget = null;
 const forgeCredentialsAllowed = () => localMeshEffectsAllowed() && !meshPageFinal && meshContext.transport === localTransport;
-const forgeCredentialKey = ({host, account}) => JSON.stringify([host, account]);
-
-function clearForgeGithubForm() {
-  const target = forgeGithubTarget;
-  forgeGithubTarget = null;
-  forgeGithubToken.value = "";
-  forgeGithubForm.hidden = true;
-  forgeCredentialsDialog.append(forgeGithubForm);
-  target?.button.setAttribute("aria-expanded", "false");
-  return target;
-}
+/** @type {import("./forge-config.ts").ForgeConfigPanel | null} */
+let forgeConfiguration = null;
 function closeForgeCredentials() {
-  clearForgeGithubForm();
-  forgeCredentialsRead?.abort();
-  forgeCredentialsBody.replaceChildren();
-  if (forgeCredentialsDialog.open) forgeCredentialsDialog.close();
+  const active = forgeConfiguration?.close();
+  if (active && $("#dlg-config").open) $("#dlg-config").close();
 }
-$("#forge-watch-credentials-close").addEventListener("click", closeForgeCredentials);
-forgeCredentialsDialog.addEventListener("cancel", closeForgeCredentials);
-forgeCredentialsDialog.addEventListener("close", () => { if (!forgeCredentialsDialog.open) closeForgeCredentials(); });
-$("#forge-watch-github-cancel").addEventListener("click", () => clearForgeGithubForm()?.button.focus());
-forgeGithubForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!forgeGithubTarget || !forgeCredentialsDialog.open || !forgeCredentialsAllowed() || forgeRenewalPending) return;
-  const token = forgeGithubToken.value.trim();
-  if (!token) { forgeGithubToken.value = ""; forgeGithubToken.focus(); return; }
-  const {credential} = clearForgeGithubForm();
-  void renewForgeCredential(credential, JSON.stringify({...credential, token}));
-});
-
-function renderForgeCredential(credential) {
-  const {host, account} = credential;
-  const github = host === "github.com";
-  const key = forgeCredentialKey(credential);
-  const title = document.createElement("h3");
-  const accountLabel = account === undefined ? t("forgeRenew.default") : t("forgeRenew.account", {account});
-  title.textContent = `${host} · ${accountLabel}`;
-  const row = document.createElement("section");
-  row.className = "forge-credential";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "btn";
-  button.dataset.forgeCredentialAction = key;
-  button.dataset.forgeCredentialRevision = credential.revision;
-  button.textContent = t(github ? "forgeRenew.githubReplace" : "forgeRenew.gitlabRotate");
-  button.setAttribute("aria-label", `${button.textContent} · ${title.textContent}`);
-  row.append(title);
-  if (github) {
-    button.setAttribute("aria-controls", forgeGithubForm.id);
-    button.setAttribute("aria-expanded", "false");
-  } else {
-    const warning = document.createElement("p");
-    warning.id = `forge-rotate-warning-${forgeCredentialsBody.childElementCount}`;
-    warning.className = "mute";
-    warning.textContent = t("forgeRenew.gitlabWarning");
-    button.setAttribute("aria-describedby", warning.id);
-    row.append(warning);
+/** @type {import("./config-panel.ts").ConfigTranslate} */
+function configTranslate(key, params) {
+  if (MeshI18n.loaded) {
+    const translated = t(key, params);
+    if (translated !== key) return translated;
   }
-  const status = document.createElement("p");
-  status.setAttribute("role", "status");
-  status.dataset.forgeCredentialStatus = key;
-  button.addEventListener("click", () => {
-    if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed() || button.disabled || forgeRenewalPending) return;
-    const previous = clearForgeGithubForm();
-    if (!github) { void renewForgeCredential(credential, JSON.stringify(credential)); return; }
-    if (previous?.button === button) return;
-    forgeGithubTarget = {credential, button};
-    row.append(forgeGithubForm);
-    button.setAttribute("aria-expanded", "true");
-    forgeGithubForm.hidden = false;
-    forgeGithubForm.querySelector("a").focus();
-  });
-  row.append(button, status);
-  forgeCredentialsBody.append(row);
+  const fallback = window.MeshConfigFallback?.[key];
+  if (typeof fallback !== "string") return key;
+  return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) =>
+    params && Object.hasOwn(params, name) ? String(params[name]) : match);
 }
-function showForgeCredentialResults() {
-  for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
-    const key = button.dataset.forgeCredentialAction;
-    const rejection = forgeRejectedCredentialRevisions.get(key);
-    const rejected = rejection?.revision === button.dataset.forgeCredentialRevision;
-    const recovery = forgeCredentialsNeedingRecovery.get(key);
-    button.disabled = forgeRenewalPending !== null || recovery !== undefined || rejected;
-    const status = button.parentElement.querySelector("[data-forge-credential-status]");
-    const result = forgeRenewalPending === key ? "forgeRenew.saving"
-      : recovery ?? (rejected ? rejection.result : forgeCredentialResults.get(key));
-    const message = result ? t(result) : "";
-    if (status.textContent !== message) status.textContent = message;
-  }
-}
-async function loadForgeCredentials(renewed = false) {
-  const read = new AbortController();
-  forgeCredentialsRead?.abort();
-  forgeCredentialsRead = read;
-  const current = () => !read.signal.aborted && forgeCredentialsDialog.open && forgeCredentialsAllowed();
-  clearForgeGithubForm();
-  forgeCredentialsBody.replaceChildren();
-  forgeCredentialResults.clear();
-  forgeCredentialsStatus.textContent = t("forgeRenew.loading");
-  try {
-    const response = await requestLocal(forgeCredentialsPath, {
-      mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store", signal: read.signal,
-    });
-    const data = response.ok ? await response.json() : null;
-    if (!current()) return;
-    if (response.status !== 404 && !Array.isArray(data?.credentials)) throw new Error("forge-credentials");
-    const seen = new Set();
-    for (const item of data?.credentials || []) {
-      if (!item || (item.host !== "github.com" && item.host !== "gitlab.com")
-          || (item.account !== undefined && (typeof item.account !== "string" || item.account === ""))
-          || typeof item.revision !== "string" || item.revision === "") continue;
-      const credential = {host: item.host, ...(item.account !== undefined ? {account: item.account} : {}), revision: item.revision};
-      const key = forgeCredentialKey(credential);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const rejection = forgeRejectedCredentialRevisions.get(key);
-      if (rejection && rejection.revision !== credential.revision) forgeRejectedCredentialRevisions.delete(key);
-      renderForgeCredential(credential);
-    }
-    forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
-    showForgeCredentialResults();
-  } catch {
-    if (current()) {
-      const failure = t("forgeRenew.loadFailed");
-      forgeCredentialsStatus.textContent = renewed ? `${t("forgeRenew.saved")} ${failure}` : failure;
-    }
-  } finally {
-    if (forgeCredentialsRead === read) forgeCredentialsRead = null;
-  }
-}
-async function renewForgeCredential(credential, body) {
-  const view = forgeCredentialsView;
-  const key = forgeCredentialKey(credential);
-  forgeRenewalPending = key;
-  forgeCredentialsStatus.textContent = "";
-  showForgeCredentialResults();
-  const gitlab = credential.host === "gitlab.com";
-  const fallback = gitlab ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
-  let result = fallback;
-  try {
-    const request = requestLocal(`${forgeCredentialsPath}/renew`, {
-      method: "POST", mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
-      headers: {"Content-Type": "application/json"}, body,
-    });
-    body = null;
-    const response = await request;
-    const data = await response.json();
-    const error = data?.error;
-    if (response.ok && data?.ok === true) result = "forgeRenew.saved";
-    else if (error === "credential_durability_unknown") {
-      result = gitlab ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
-    } else if (typeof error === "string" && !error.startsWith(gitlab ? "github_" : "gitlab_")) {
-      result = forgeRenewErrors.get(error) ?? fallback;
-    }
-  } catch { /* The response might have been lost after the forge rotated the token. */ }
-  const rejected = result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
-  if (rejected) forgeRejectedCredentialRevisions.set(key, {revision: credential.revision, result});
-  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability"
-      || result === "forgeRenew.gitlabMarkerCleanup") {
-    forgeCredentialsNeedingRecovery.set(key, result);
-  }
-  forgeRenewalPending = null;
-  if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
-  if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);
-  else {
-    if (!rejected && view === forgeCredentialsView) forgeCredentialResults.set(key, result);
-    showForgeCredentialResults();
-  }
-}
-forgeCredentialsEntry.addEventListener("click", () => {
-  if (!forgeCredentialsAllowed() || !$("#dlg-config").open || forgeCredentialsDialog.open) return;
-  forgeCredentialsView++;
-  forgeCredentialsDialog.showModal();
-  void loadForgeCredentials();
-});
 
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
-  t: (key, params) => {
-    if (MeshI18n.loaded) {
-      const translated = t(key, params);
-      if (translated !== key) return translated;
-    }
-    const fallback = window.MeshConfigFallback?.[key];
-    if (typeof fallback !== "string") return key;
-    return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) =>
-      params && Object.hasOwn(params, name) ? String(params[name]) : match);
+  t: configTranslate,
+  forges: () => {
+    if (!forgeCredentialsAllowed()) return null;
+    forgeConfiguration ||= new MeshPaneActions.ForgeConfigPanel(document, {
+      t: configTranslate, allowed: forgeCredentialsAllowed, request: requestLocal,
+    });
+    return forgeConfiguration.section(configTranslate);
   },
   load: async () => {
     try {
@@ -7757,7 +7748,9 @@ const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config")
 });
 function sizeTakeoverMode() { return MeshPaneActions.sizeTakeoverMode(store.get(MeshPaneActions.SIZE_TAKEOVER_KEY, "auto")); }
 let configOpenAttempt = 0;
+$("#dlg-config").addEventListener("cancel", () => forgeConfiguration?.close());
 $("#dlg-config [data-close-dialog]").addEventListener("click", () => {
+  forgeConfiguration?.close();
   if (!MeshI18n.loaded) $("#dlg-config").close();
 });
 $("#btn-config").addEventListener("click", async () => {
@@ -7770,7 +7763,6 @@ $("#btn-config").addEventListener("click", async () => {
   clearTimeout(timer);
   if (attempt !== configOpenAttempt) return;
   if (!ready) flash($("#config-translation-unavailable").textContent, 8000);
-  forgeCredentialsEntry.hidden = !forgeCredentialsAllowed();
   configPanel.open();
 });
 
@@ -8255,6 +8247,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
   consumeOpens();
   syncPanesWithListing(observedInventory, catalogueChanged);
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
+  if (observedInventory) restorePhoneLine();
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
   sessionsStatus.render();
@@ -8329,7 +8322,7 @@ function syncPanesWithListing(observedInventory, catalogueChanged) {
               ![...p.inputAcks.values()].some((entry) => entry.input.pendingBytes || entry.lease?.dirty)));
           if (p.conn?.ended || refreshBinding) {
             const focusTerminal = active === p && p.conn?.name === p.id && p.conn?.focusRequested === true;
-            p.attach(p.id, { focusTerminal });
+            p.attach(p.id, { focusTerminal, refreshBinding });
           }
         }
       }
@@ -8641,6 +8634,10 @@ function syncMobileChrome() {
   $("#btn-close-sessions").setAttribute("data-i18n-aria-label", closeKey);
   $("#btn-close-sessions").setAttribute("aria-label", t(closeKey));
   $("#side").inert = narrow() && !drawerOpen;
+  for (const element of $("#main").children) {
+    if (!element.matches(".mobile-navigation,dialog")) element.inert = narrow() && drawerOpen;
+  }
+  syncMobileSessionTitle();
   mobileActionsButton.setAttribute("aria-expanded", String(mobileActionsSheet.open));
   mobilePanelsButton.setAttribute("aria-expanded", String(mobilePanelsSheet.open));
 }
@@ -8652,6 +8649,7 @@ function closeMobileActions() {
 
 function closeMobileSessions(restoreFocus = true) {
   document.body.classList.remove("drawer");
+  mobileRequestedDecision = null;
   syncMobileChrome();
   if (restoreFocus && narrow()) {
     const target = canFocusPaneAction(mobileDrawerReturn) ? mobileDrawerReturn : menuButton;
@@ -8660,16 +8658,31 @@ function closeMobileSessions(restoreFocus = true) {
 }
 
 function revealMobileSessions() {
-  if (projecting || exploring || managing || flowing) $("#btn-sessions").click();
+  if (accounting || projecting || remoteProjects || exploring || managing || flowing) $("#btn-sessions").click();
 }
 
 function openMobileSessions() {
+  holdMobileNavigationInput();
   revealMobileSessions();
   mobileDrawerReturn = menuButton;
   document.body.classList.add("drawer");
+  syncMobileSessionFilters();
   syncMobileChrome();
   $("#btn-close-sessions").focus({ preventScroll: true });
 }
+function syncMobileSessionFilters() {
+  for (const button of $("#mobile-session-filters").querySelectorAll("[data-session-filter]"))
+    button.setAttribute("aria-pressed", String(button.dataset.sessionFilter === mobileSessionFilter));
+}
+$("#mobile-session-filters").addEventListener("click", /** @param {MouseEvent} event */ event => {
+  const button = event.target instanceof Element && event.target.closest( "[data-session-filter]");
+  if (!button || !narrow()) return;
+  if (!(button instanceof HTMLElement)) return;
+  mobileSessionFilter = button.dataset.sessionFilter || "all";
+  syncMobileSessionFilters();
+  $("#list").scrollTop = 0;
+  renderList();
+});
 
 function closeMobilePanels() {
   mobilePanelsSheet.close();
@@ -8686,6 +8699,7 @@ function renderMobilePanels() {
     const choose = document.createElement("button");
     choose.className = "btn";
     choose.type = "button";
+    choose.setAttribute("aria-current", String(pane === active));
     choose.textContent = `${paneKindLabel(pane)} · ${paneTabName(pane) || t("pane.newShort")}`;
     choose.addEventListener("click", () => { closeMobilePanels(); revealMobileSessions(); setActive(pane, true); mobilePanelsButton.focus({ preventScroll: true }); });
     row.append(choose);
@@ -8731,17 +8745,25 @@ mobilePanelsSheet.addEventListener("cancel", (e) => { e.preventDefault(); closeM
 mobilePanelsSheet.addEventListener("click", (e) => { if (e.target === mobilePanelsSheet) closeMobilePanels(); });
 $("#mobile-panels-sheet [value=cancel]").addEventListener("click", closeMobilePanels);
 function openMobilePanels() {
+  holdMobileNavigationInput();
   closeMobileSessions(false);
   renderMobilePanels(); mobilePanelsSheet.showModal(); syncMobileChrome();
 }
 mobilePanelsButton.addEventListener("click", openMobilePanels);
+$("#mobile-add-panel").addEventListener("click", () => {
+  closeMobilePanels();
+  revealMobileSessions();
+  if (active?.group) addTab(active.group);
+  else addPane();
+  mobilePanelsButton.focus({preventScroll: true});
+});
 mobileActionsSheet.addEventListener("click", (e) => {
   const target = e.target.closest("[data-mobile-action]");
   if (!target) return;
   const piTarget = mobilePiScrollTarget;
   mobileActionsHandoff = true;
   closeMobileActions();
-  closeMobileSessions();
+  closeMobileSessions(false);
   if (target.dataset.mobileAction === "pi-scroll") {
     if (piTarget) restorePiFullscreenScroll(piTarget.id, piTarget.created);
     return;
@@ -8750,6 +8772,7 @@ mobileActionsSheet.addEventListener("click", (e) => {
     active?.enableCodexRawScrollback();
     return;
   }
+  if (target.dataset.mobileAction === "btn-web") revealMobileSessions();
   $("#" + target.dataset.mobileAction).click();
 });
 $("#mobile-actions-sheet [value=cancel]").addEventListener("click", closeMobileActions);
@@ -8776,6 +8799,8 @@ mobileActionsButton.addEventListener("click", () => {
   syncMobileRawScrollAction();
   if (mobileActionsSheet.open) closeMobileActions();
   else {
+    holdMobileNavigationInput();
+    closeMobileSessions(false);
     const session = active?.id && find(active.id);
     mobilePiScrollTarget = hasFullscreenScrollRecovery(session) ? { id: session.id, created: session.created } : null;
     mobileActionsHandoff = false;
@@ -9323,6 +9348,7 @@ $("#btn-explore").addEventListener("click", () => setExplorer(!exploring));
 // the session marker (tickSessionMarker): it loads the work view's bundle after the first listing and reads the
 // tracker at most once a minute, and a failure shows nothing.
 let projecting = false;
+/** @type {Element|null} */
 let remoteProjects = null;
 function endRemoteProjects(event) {
   if (remoteProjects === event.currentTarget) setProjects(false);
@@ -10022,7 +10048,7 @@ async function uploadFiles(files, record) {
           batch.finish(index, { error: t("upload.httpError", { status: response.status, message: serverText(await response.text()) }) });
         } else {
           const body = await response.json();
-          batch.finish(index, typeof body?.path === "string" && body.path
+          batch.finish(index, body?.committed === true ? { committed: true } : typeof body?.path === "string" && body.path
             ? { path: body.path } : { error: t("upload.noPath") });
         }
       } catch (error) { batch.finish(index, { error: t("upload.failed", { message: error?.message || error }) }); }
@@ -10100,6 +10126,19 @@ function insertAtCursor(el, text) {
 // empty line sends Enter alone.
 
 const line = $("#line-text");
+/** @typedef {{pane: any, connection: any, terminal: any, name: string, created: number}} PhoneDictationOrigin */
+/** @type {Map<string, {text: string, start: number, end: number, origin: PhoneDictationOrigin|null}>} */
+const phoneDrafts = new Map();
+const lineKeys = $("#line-keys");
+lineKeys.addEventListener("pointerdown", /** @param {PointerEvent} event */ event => event.preventDefault());
+lineKeys.addEventListener("click", () => {
+  const open = $("#keys").classList.toggle("keys-requested");
+  lineKeys.setAttribute("aria-expanded", String(open));
+  if (!open) {
+    setCtrl(false);
+    $("#keys").scrollLeft = 0;
+  }
+});
 // Measure an unfocused twin so a keystroke never briefly collapses the focused input.
 // That collapse can pull a phone viewport back to the composer while the user reads scrollback.
 const lineSizer = document.createElement("textarea");
@@ -10117,12 +10156,152 @@ function fitLine() {
   const height = `${lineSizer.scrollHeight}px`;
   if (line.style.height !== height) line.style.height = height;
 }
+let measuredLineWidth = 0;
+new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width;
+  if (width > 0 && width !== measuredLineWidth) {
+    measuredLineWidth = width;
+    fitLine();
+  }
+}).observe(line);
 const lineStatus = document.createElement("section");
+lineStatus.id = "phone-line-status";
 lineStatus.setAttribute("aria-live", "polite");
 lineStatus.hidden = true;
 lineStatus.style.cssText = "padding:6px 10px;overflow-wrap:anywhere;background:var(--panel);border-top:1px solid var(--line)";
 $("#line").after(lineStatus);
-let linePending = null, lineRecovery = null, lineRevision = 0, lineDictationOrigin = null;
+/** @typedef {{operation: {cancel(): void}|null, done: boolean, hold: {cancel(): boolean}|null}} PhonePending */
+/** @typedef {{target: {displayName: string}, text: string, recovered?: RecoveredPhoneDraft|null,
+ * result: {kind: string, frames: number, wireBytes: number, reason: string|null}}} PhoneRecovery */
+/** @type {PhonePending|null} */
+let linePending = null;
+/** @type {PhoneRecovery|null} */
+let lineRecovery = null;
+let lineRevision = 0;
+/** @type {PhoneDictationOrigin|null} */
+let lineDictationOrigin = null;
+/** @param {Pane|null} pane */
+function phoneDraftKey(pane) {
+  const name = pane?.conn?.name;
+  const created = pane?.conn?.created;
+  return name && Number.isFinite(created) && created > 0 ? JSON.stringify([name, created]) : null;
+}
+/** @param {Pane|null} pane @param {string} reason */
+function recoverUnboundPhoneDraft(pane, reason) {
+  // An editable draft from an unverified or replaced incarnation must remain
+  // available for review without being eligible for sending to the new one.
+  if (!line.value || lineRecovery || linePending) return;
+  lineRecovery = {target: {displayName: pane?.conn?.name || pane?.id || t("pane.newShort")},
+    text: line.value, result: {kind: "refused", frames: 0, wireBytes: 0, reason: t(reason)}};
+  renderLineStatus();
+}
+/** @param {Pane} pane @param {string} reason */
+function retirePhoneDraft(pane, reason) {
+  if (!touch || recoveredLineTarget) return;
+  const compositionStillEnding = lineComposing || (lineCompositionPane !== null && lineCompositionPane === pane);
+  if (lineComposing) holdMobileNavigationInput();
+  if (lineComposing && document.activeElement === line) line.blur();
+  restoreNavigationComposition();
+  if (lineDirect) {
+    if (line.value) lineDirect.heldInputType ??= "insertCompositionText";
+    endDirectLine();
+  }
+  if (linePending && !linePending.operation) {
+    linePending.hold?.cancel();
+    linePending = null;
+    renderLineStatus();
+  }
+  recoverUnboundPhoneDraft(pane, reason);
+  if (!lineRecovery) return;
+  resetPhoneEditor(compositionStillEnding);
+}
+function savePhoneLine() {
+  if (!touch) return;
+  if (ctrlArmed) setCtrl(false);
+  // compositionend may have fired earlier during navigation or may fire
+  // synchronously from blur. Its final input still has the old pane's
+  // ownership until the new editor receives genuine fresh editing.
+  const compositionStillEnding = lineComposing ||
+    (lineCompositionPane !== null && lineCompositionPane === active);
+  // Blurring commits the IME's current field before transferring the draft.
+  if (lineComposing) holdMobileNavigationInput();
+  if (lineComposing && document.activeElement === line) line.blur();
+  restoreNavigationComposition();
+  if (recoveredLineTarget) {
+    saveRecoveredLine();
+    resetPhoneEditor(compositionStillEnding);
+    return;
+  }
+  if (linePending && !linePending.operation) {
+    const waiting = linePending.hold;
+    waiting?.cancel();
+    linePending = null;
+    renderLineStatus();
+    if (waiting) flash(t("line.heldMoved"), 6000);
+  }
+  // A submitted operation and a refused/partial result have their own text
+  // records. Saving either as an editable draft risks a second submission.
+  if (line.value && !linePending && !lineRecovery && !lineDirect) {
+    const key = phoneDraftKey(active);
+    if (key) phoneDrafts.set(key, {text: line.value, start: line.selectionStart,
+      end: line.selectionEnd, origin: lineDictationOrigin});
+    else recoverUnboundPhoneDraft(active, "line.heldMoved");
+  }
+  if (lineDirect) {
+    if (line.value) lineDirect.heldInputType ??= "insertCompositionText";
+    endDirectLine();
+  }
+  resetPhoneEditor(compositionStillEnding);
+}
+/** @param {boolean} compositionStillEnding */
+function resetPhoneEditor(compositionStillEnding) {
+  line.value = "";
+  lineDictationOrigin = null;
+  lineComposing = false;
+  lineCompositionPane = null;
+  if (compositionStillEnding || retiredComposition) retiredComposition = {text: "", start: 0, end: 0};
+  if (document.activeElement === line) mobileNavigationHoldingInput = false;
+  lineRevision++;
+  fitLine();
+}
+function restorePhoneLine() {
+  if (!touch || line.value || linePending || lineRecovery || recoveredLineTarget || lineDirect || !active?.conn) return;
+  restoreSavedLine(active);
+  if (line.value) return;
+  const key = phoneDraftKey(active);
+  const saved = key ? phoneDrafts.get(key) : undefined;
+  if (!saved) {
+    // A formerly open session may have disappeared while another panel had
+    // focus. Surface its stranded draft using the existing recovery UI.
+    // Never infer that a missing row during a partial listing is obsolete.
+    if (listingObserved()) {
+      const metadata = MeshPaneActions.transport.parseTransportSessionListing(
+        "transport_session_listing" in data ? data.transport_session_listing : undefined);
+      if (metadata === null) return;
+      for (const [draftKey, draft] of phoneDrafts) {
+        const [name, created] = JSON.parse(draftKey);
+        const row = find(name);
+        const revoked = metadata?.revoked?.some(entry => entry.name === name && entry.created === created);
+        if (!revoked && (row ? !rowAuthoritative(row) || row.created === created
+          : metadata?.coverage.kind === "scoped")) continue;
+        phoneDrafts.delete(draftKey);
+        lineRecovery = {target: {displayName: name}, text: draft.text,
+          result: {kind: "refused", frames: 0, wireBytes: 0, reason: t("line.draftTargetChanged")}};
+        renderLineStatus();
+        break;
+      }
+    }
+    return;
+  }
+  if (key) phoneDrafts.delete(key);
+  line.value = saved.text;
+  lineDictationOrigin = saved.origin;
+  line.setSelectionRange(saved.start, saved.end);
+  rememberRetiredEditor();
+  lineWasEmpty = false;
+  lineRevision++;
+  fitLine();
+}
 function saveRecoveredLine() {
   const target = recoveredLineTarget;
   if (!target) return;
@@ -10140,6 +10319,7 @@ function restoreSavedLine(pane) {
   const key = `${c.name}\0${c.created}`, saved = pane.recoveredLineDrafts.get(key);
   if (!saved) return;
   line.value = saved.text; pane.recoveredLineDrafts.delete(key);
+  rememberRetiredEditor();
   recoveredLineTarget = saved;
   fitLine(); pane.renderRetainedInput(); renderReloadStatus();
 }
@@ -10190,7 +10370,8 @@ function renderLineStatus() {
           recoveredLineTarget = null;
         }
       }
-      fitLine(); renderLineStatus(); line.focus();
+      rememberRetiredEditor();
+      fitLine(); renderLineStatus(); restorePhoneLine(); line.focus();
     });
     lineStatus.append(details, copy, discard);
   }
@@ -10215,7 +10396,50 @@ function renderLineStatus() {
 const lineDirectChip = $("#line-direct");
 let lineWasEmpty = true;
 let lineComposing = false;   // a composition is in progress in the field
+/** @type {object|null} */
 let lineCompositionPane = null;   // the pane that was active when the composition started
+/** @type {{text: string,start: number,end: number}|null} */
+let retiredComposition = null;
+function rememberRetiredEditor() {
+  if (retiredComposition) retiredComposition = {text: line.value,
+    start: line.selectionStart, end: line.selectionEnd};
+}
+/** @param {InputEvent} event */
+function isRetiredCompositionInput(event) {
+  return retiredComposition !== null && (event.isComposing ||
+    (typeof event.inputType === "string" && event.inputType.includes("Composition")) || document.activeElement !== line);
+}
+let mobileNavigationHoldingInput = false;
+/** @type {{pane: object|null,text: string,start: number,end: number}|null} */
+let navigationComposition = null;
+function holdMobileNavigationInput() {
+  if (!touch) return;
+  mobileNavigationHoldingInput = true;
+  if (lineComposing && !navigationComposition) {
+    navigationComposition = {pane: active, text: line.value,
+      start: line.selectionStart, end: line.selectionEnd};
+  }
+}
+function restoreNavigationComposition(saved = navigationComposition) {
+  if (!saved || saved !== navigationComposition) return;
+  navigationComposition = null;
+  if (saved.pane !== active) return;
+  line.value = saved.text;
+  line.setSelectionRange(saved.start, saved.end);
+  fitLine();
+}
+document.addEventListener("pointerdown", event => {
+  if (narrow() && event.target instanceof Element && event.target.closest(".mobile-navigation, #side, #mobile-panels-sheet, #mobile-actions-sheet"))
+    holdMobileNavigationInput();
+}, {capture: true});
+document.addEventListener("focusin", event => {
+  if (event.target === line) {
+    restoreNavigationComposition();
+    mobileNavigationHoldingInput = false;
+  }
+  else if (narrow() && event.target instanceof Element && event.target.closest(".mobile-navigation, #side, #mobile-panels-sheet, #mobile-actions-sheet"))
+    holdMobileNavigationInput();
+});
 let directInputCount = 0;   // writes made in direct writing so far: tells that something was sent meanwhile
 // The pane whose agent left the foreground during direct writing: the inventory is at most a few
 // seconds old, so keys typed since may have reached the program that took the terminal over. The
@@ -10276,6 +10500,7 @@ function directLineAlive() {
   return false;
 }
 function writeDirect(text, complete = false, held = false) {
+  if (!lineDirect) return false;
   directInputCount += 1;
   if (lineDirect.pane.sendRaw(enc.encode(text), complete)) return true;
   endDirectLine("line.directFailed", held);
@@ -10283,6 +10508,7 @@ function writeDirect(text, complete = false, held = false) {
 }
 // One bracketed paste, verified by the same delivery as the ordinary line. Never raw bytes.
 function pasteDirect(text, kind, held = false) {
+  if (!lineDirect) return "refused";
   directInputCount += 1;
   const { pane } = lineDirect;
   if (kind === "refused" || kind === "replacement") {
@@ -10332,10 +10558,12 @@ function recoverDirectText(direct, text, reason) {
 // Keep a paste held by the queue, or keep previously held text after a definite refusal.
 // Other failures clear the field so the text cannot later be sent as ordinary input.
 function flushDirectField(inputType, held = false) {
+  const direct = lineDirect;
+  if (!direct) return false;
   const text = line.value;
-  if (!text) {delete lineDirect.heldInputType; return true;}
+  if (!text) {delete direct.heldInputType; return true;}
   directFieldAttempt += 1;
-  const direct = lineDirect, previousOrigin = direct.heldInputType;
+  const previousOrigin = direct.heldInputType;
   const origin = previousOrigin ?? inputType;
   const kind = MeshPaneActions.directInput(text, origin);
   // Delivery may end direct mode synchronously. Only a still-waiting paste
@@ -10361,7 +10589,7 @@ function flushDirectField(inputType, held = false) {
   if (ctrlArmed && Array.from(text).length === 1) return sendDirectControl(text, held);
   // ACK writes returning false did not enqueue these bytes. Keep them for explicit review;
   // a legacy write can have an uncertain outcome and must never be offered for replay here.
-  const acknowledged = !!lineDirect.pane.inputAck;
+  const acknowledged = !!direct.pane.inputAck;
   const delivered = writeDirect(text, false, held);
   if (!delivered && acknowledged) recoverDirectText(direct, text, "line.directFailed");
   return delivered;
@@ -10369,6 +10597,7 @@ function flushDirectField(inputType, held = false) {
 // The field changed and no composition is in progress. True when direct writing took the text.
 // `composedOn` is the pane a composition started on: its word does not start the mode on another.
 function settleLine(inputType, composedOn = active) {
+  if (mobileNavigationHoldingInput) return false;
   if (lineDictationOrigin) return false;   // dictated corrections stay local, including slash/skill prefixes
   if (lineDirect) {
     if (!directLineAlive()) return false;
@@ -10410,13 +10639,17 @@ function sendKeyToAgent(str) {
   return true;
 }
 function submitDirectLine() {   // Enter: the agent's line is submitted as it is in the terminal
+  if (!lineDirect) return;
   directInputCount += 1;
   const delivered = lineDirect.pane.sendRaw(enc.encode("\r"), true);
   endDirectLine(delivered ? null : "line.directEnterFailed");
 }
 function enterLine() {   // the line's own Enter, or the key bar's
   if (lineRecovery) return;
-  if (!lineDirect) return sendLine();
+  if (!lineDirect) {
+    if (!lineComposing) return sendLine();
+    return;
+  }
   if (directKeyAllowed()) submitDirectLine();   // else the mode ended or the text is held: a message says why
 }
 async function pasteClipboardDirect() {   // the key bar's Paste while writing directly
@@ -10508,12 +10741,14 @@ async function sendLine() {
     if (linePending === pending) linePending = null;
     if (result.kind === "submitted") {
       if (line.value === text) {line.value = ""; lineDictationOrigin = null;}
+      rememberRetiredEditor();
       recoveredLineTarget = null;
       fitLine();
     } else {
       lineRecovery = { target, text, result, recovered };
     }
     renderLineStatus();
+    restorePhoneLine();
   });
   if (!pending.done) renderLineStatus();
 }
@@ -10521,7 +10756,8 @@ function directBackspace() {   // the field is empty, so the key would do nothin
   if (directLineAlive()) writeDirect("\x7f");
 }
 $("#line").addEventListener("submit", (e) => { e.preventDefault(); enterLine(); line.focus(); });
-line.addEventListener("input", () => {
+line.addEventListener("input", /** @param {InputEvent} event */ (event) => {
+  if (isRetiredCompositionInput(event)) return;
   if (!line.value) {
     releaseDiscardedEditorDraft(recoveredLineTarget);
     recoveredLineTarget = null;
@@ -10529,6 +10765,7 @@ line.addEventListener("input", () => {
   }
 });
 line.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && narrow()) holdMobileNavigationInput();
   if (e.isComposing) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterLine(); }
   else if (e.key === "Backspace" && lineDirect && line.value === "") { e.preventDefault(); directBackspace(); }
@@ -10538,6 +10775,8 @@ line.addEventListener("keydown", (e) => {
   }
 });
 line.addEventListener("beforeinput", (e) => {   // Enter and Backspace from keyboards that send no usable keydown
+  if (isRetiredCompositionInput(e)) { e.preventDefault(); return; }
+  retiredComposition = null;
   if (!e.isComposing) lineWasEmpty = line.value === "";
   if (e.inputType === "insertReplacementText" && lineDirect) {   // the correction of text the field no longer holds
     e.preventDefault();
@@ -10551,9 +10790,16 @@ line.addEventListener("beforeinput", (e) => {   // Enter and Backspace from keyb
   }
 });
 line.addEventListener("input", (e) => {
+  if (isRetiredCompositionInput(e) && retiredComposition) {
+    line.value = retiredComposition.text;
+    line.setSelectionRange(retiredComposition.start, retiredComposition.end);
+    fitLine();
+    return;
+  }
+  retiredComposition = null;
   lineRevision++;
   if (!line.value) lineDictationOrigin = null;
-  if (lineDictationOrigin) {fitLine(); return;}
+  if (lineDictationOrigin || mobileNavigationHoldingInput) {fitLine(); return;}
   if (!e.isComposing && settleLine(e.inputType || "")) { fitLine(); return; }
   if (ctrlArmed && line.value.length === 1) {   // Ctrl armed in the key bar: the letter is a control key
     const c = line.value.toUpperCase().charCodeAt(0);
@@ -10567,15 +10813,29 @@ line.addEventListener("input", (e) => {
 // The field is checked when a composition starts: its own events come with isComposing set, so
 // beforeinput cannot tell whether the field was empty before the composition.
 line.addEventListener("compositionstart", () => {
+  retiredComposition = null;
   lineRevision++;
   lineComposing = true;
   lineWasEmpty = line.value === "";
   lineCompositionPane = active;
 });
-line.addEventListener("compositionend", () => {
+line.addEventListener("compositionend", /** @param {CompositionEvent} event */ (event) => {
+  // A final input can arrive in a later task than compositionend. Retain the
+  // old-composition guard until fresh editing of the current field is observed.
+  if (retiredComposition) return;
   lineRevision++;
   if (!line.value) lineDictationOrigin = null;
   lineComposing = false;
+  if (mobileNavigationHoldingInput && navigationComposition) {
+    // Some mobile keyboards cancel the preedit on blur. Retain the text the
+    // owner saw in the editor. A committed value is already in the field.
+    if (event.data) navigationComposition = null;
+    else {
+      const saved = navigationComposition;
+      setTimeout(() => restoreNavigationComposition(saved), 0);
+    }
+    return;
+  }
   const composedOn = lineCompositionPane;
   const before = directFieldAttempt;
   setTimeout(() => {
@@ -10764,6 +11024,7 @@ function inlineSessionEligible(session) {
   return !!context && !inlineContextReason(context, ["idle", "requesting", "recording"].includes(session.state));
 }
 function resolveInlineHold(button) {
+  if (button.id === "line-mic") button = $(".pane.active [data-act='dictate']") || button;
   const pane = panes.find(p => p.el.contains(button)), c = pane?.conn;
   if (!inlineDictation || !pane || !Number.isFinite(c?.created) || c.created <= 0) return null;
   const session = inlineDictation.session(c.name, c.created);
@@ -10797,6 +11058,7 @@ function retainInlinePhonePrompt(context, releaseTarget) {
       // Do not dispatch input: a dictated slash/skill must remain an editable draft too.
       lineDictationOrigin = {...context, terminal};
       line.value = text; lineWasEmpty = false; lineRevision++; fitLine();
+      rememberRetiredEditor();
       done({kind: "draft"});
     },
   };
@@ -10852,7 +11114,7 @@ function inlineInsertionFinished(session) {
   if (!context || !pane || active !== pane || pane.conn !== context.connection
       || pane.actionDisposed || inlineContextReason(context) || document.querySelector("dialog[open]")) return;
   const focused = document.activeElement;
-  if (focused !== document.body && !pane.el.contains(focused) && focused !== line) return;
+  if (focused !== document.body && !pane.el.contains(focused) && focused !== line && focused !== $("#line-mic")) return;
   if (touch) {
     if (lineComposing || linePending || lineRecovery) return;
     line.focus({preventScroll: true});
@@ -10929,6 +11191,17 @@ function renderInlineDictation(onlyPane = null) {
     status.textContent = inlineReasonText(serviceReason) || inlineStateLabel(session) || inlineReasonText(reason)
       || (touch ? t("dictation.inline.phoneIdle") : t("dictation.inline.idle"));
     status.dataset.state = session?.state || "idle";
+  }
+  const button = $("#line-mic"), status = $("#mobile-mic-status");
+  const source = active?.el.querySelector('[data-act="dictate"]');
+  const state = active?.el.querySelector(".p-inline-dictation-status");
+  const visible = source && !source.hidden && !$("#line").hidden;
+  button.hidden = !visible;
+  status.hidden = !visible;
+  if (visible) {
+    for (const attr of ["aria-disabled", "aria-pressed", "title"]) button.setAttribute(attr, source.getAttribute(attr) || "");
+    status.textContent = state?.textContent || "";
+    status.dataset.state = state?.dataset.state || "idle";
   }
 }
 function renderDictationBadges(onlyPane = null) {
@@ -11023,6 +11296,7 @@ function renderComposeUpload(record) {
   for (const item of record.batch.items) {
     const li = document.createElement("li");
     const status = item.status === "uploaded" ? t("upload.item.stored", { path: item.path })
+      : item.status === "stored" ? t("upload.savedWithoutPath")
       : item.status === "error" ? t("upload.item.failed", { error: item.error })
         : item.status === "skipped" ? t("upload.item.skipped") : t("upload.item.waiting");
     li.textContent = t("upload.item.line", { name: item.name, status });
@@ -11113,6 +11387,7 @@ function restoreOldInputToEditor(pane) {
     if (line.value || recoveredLineTarget || $("#line").hidden) return "busy";
     line.value = text;
     recoveredLineTarget = { pane, name: c.name, created: c.created, entry };
+    rememberRetiredEditor();
     fitLine();
   } else {
     if (cdlg.open || composeRecovery.length || pickerGate.pending || pane.recoveredComposeDraft) return "busy";
@@ -12798,6 +13073,9 @@ async function startMesh(context) {
     dispose: disposeLocalPage,
     ...(document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') &&
         document.body.classList.contains("public-account-auth-enabled") ? {
+      canLeaveAfterLoss() {
+        return meshPageSuspended && !meshPageFinal && !meshStopped && !reloadHolds().length;
+      },
       canSwitch() {
         if (!localMeshEffectsAllowed() || meshPageFinal) return false;
         const hold = reloadHolds()[0];
@@ -12856,7 +13134,8 @@ function transportUnavailable() {
   disposeLocalPage();
 }
 globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions,
-  selectRunnerSession: (runner, sessions, signal) => remoteRunnerDiscovery.selectRunnerSession(runner, sessions, signal) });
+  resumeRunner: remoteRunnerDiscovery.resumeRunner,
+  selectRunnerSession: remoteRunnerDiscovery.selectRunnerSession });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();
@@ -12927,11 +13206,13 @@ function disposeTransport() {
 }
 function suspendLocalPage() {
   if (!localMeshEffectsAllowed()) return;
+  const focus = document.activeElement;
+  savePhoneLine();
   const bindings = new Map((meshPageCache?.bindings || []).filter(cachedTerminalCurrent)
     .map(binding => [binding.pane, {...binding}]));
   for (const pane of panes) if (pane.conn) bindings.set(pane, {pane, id: pane.id,
     name: pane.conn.name, created: pane.conn.created});
-  meshPageCache = {bindings: [...bindings.values()], focus: document.activeElement};
+  meshPageCache = {bindings: [...bindings.values()], focus};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
   closeForgeCredentials();
   clearRenameReceipts(); renameStates.clear();
@@ -12990,7 +13271,8 @@ function restoreCachedTerminal(binding, focus, focusRevision) {
   if (identity?.name !== name) return false;
   if (identity.created === null) return true;   // listed, but not yet an identified incarnation
   if (identity.created !== created) return false;
-  pane.attach(id, {cacheRestore: true, cacheFocus: pane.el.contains(focus) ? focus : null, cacheFocusRevision: focusRevision});
+  const ownsFocus = pane.el.contains(focus) || (touch && pane === active && focus === line);
+  pane.attach(id, {cacheRestore: true, cacheFocus: ownsFocus ? focus : null, cacheFocusRevision: focusRevision});
   return false;
 }
 function disposeLocalInputScopes() {
