@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "source_commit": "0fbed2bdcd334ed3c5a45f927a49b14445457c47",
+  "source_commit": "8d05c01ca56836b819620eb36087a4b8a1a1e4c4",
   "files": [
     {
       "path": "app/callback.html",
-      "sha256": "88258f6e5cc3eedb70cafccf1469408e9d8800ac05faa0c91cf7f262faf80113"
+      "sha256": "8629911c12dd2155d040830c8d2908b6d36fd864f97a0284b81810a2f9bc5c34"
     },
     {
       "path": "app/index.html",
-      "sha256": "d911e655cfe7a74320040befc8b0ecde99a56bc165c249b865bfc942166df803"
+      "sha256": "f55df6ff06154b62cea9bfeb70d5551e2e222641b48ca6a4244e76407f71f37d"
     },
     {
       "path": "app/preview/README.txt",
@@ -16,7 +16,7 @@
     },
     {
       "path": "app/preview/index.html",
-      "sha256": "99da06a924c9052195a026f1b0a12d2c14b6e3286d652c5a04ff909234d4eae9"
+      "sha256": "a209525132fdde3facaf9b427d664831014eda7372b4a9906ba1daaa7adba218"
     },
     {
       "path": "assets/favicon.svg",
