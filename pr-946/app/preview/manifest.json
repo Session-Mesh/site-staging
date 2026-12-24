@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "source_commit": "5b00354bb922ea193002c32f3f1f077e7b6be6e2",
+  "source_commit": "3f88163f8dbf9c0c8bb5b1487160eb9d754f607a",
   "files": [
     {
       "path": "app/callback.html",
-      "sha256": "75a5d7929a3cc88880b7ca7774fb7962f9e8b6c6ee3a02aaa3742ab6b505352c"
+      "sha256": "6ed62eed67c1ee589a2432d50e3828f49d1eee7c7a48b16b5004e89fecdb11ec"
     },
     {
       "path": "app/index.html",
-      "sha256": "226328027592ea625180075790195dd43fccdcc6eb9c630324d7527b6e71f627"
+      "sha256": "c75a4ebc0ea910c880769d0752dfeb5ea426c897b7afc283f2e04b6444f1e8d4"
     },
     {
       "path": "app/preview/README.txt",
@@ -16,7 +16,7 @@
     },
     {
       "path": "app/preview/index.html",
-      "sha256": "fb6b46601f6b4207cfdffd6ec838b5b25479256468e098b621f066a40b1feb2a"
+      "sha256": "80808aa31e40dc80aef1c7145e57e47fe32e2b8ea7fa8b86f9750d048cbd1ee3"
     },
     {
       "path": "assets/favicon.svg",
@@ -24,7 +24,7 @@
     },
     {
       "path": "static/app.js",
-      "sha256": "352e7b9a9191c5f24bdd8d7d64e02c44c5af7d135425b4d0b17733d4421fb0eb"
+      "sha256": "ec6843fffa715719dd2d72f8bc45a83695ee6428afd40fd4137fd079ee36761e"
     },
     {
       "path": "static/backend-account-panel.css",
@@ -76,11 +76,11 @@
     },
     {
       "path": "static/i18n/en.json",
-      "sha256": "687c6351a1cc3f468f9bc7c489bc5bb4259a762eac5d0742e91933820eba5f5b"
+      "sha256": "1f009b9abc5853436d3a9f4c574f0ec3a8833f4f62f04fe3763be541ac3f2e24"
     },
     {
       "path": "static/i18n/fr.json",
-      "sha256": "08262a75581bc7eced96b3f1dbeaaa766fc97acff398d87724208577a4964d3f"
+      "sha256": "3b4d6a206b187ea112877a2b113751c51bbbf4fc2eb634dc49a4df847a6bbc4e"
     },
     {
       "path": "static/i18n/languages.json",
@@ -88,7 +88,7 @@
     },
     {
       "path": "static/i18n/server-messages.json",
-      "sha256": "ca4acd071d74c3fcc933873606cf2f81d2995baeecd47be37ae00eba7f9a245f"
+      "sha256": "e6efd55403db7c68478be2efda2916276b1268694b2435e011b789e82646c01a"
     },
     {
       "path": "static/icons/icon-192.png",
@@ -132,7 +132,7 @@
     },
     {
       "path": "static/public-account-entry.js",
-      "sha256": "4cedbd84faabe518a60369bb1b955ded2ee7deab6755e1e24d6c797258e22fd3"
+      "sha256": "e23d7c863ac9ce3a48a352b3b7df4f5306f80c8cc9958b59962b28894c5218e7"
     },
     {
       "path": "static/session-activity.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "static/style.css",
-      "sha256": "a1f96ef071b5fc60fd7f038566c9e07e597898d36cb25d2853eaba9780ae340e"
+      "sha256": "8f025895beb85da9acb300962535da5f25215aafbf0350f3ccd66fa1c3dbf74c"
     },
     {
       "path": "static/terminal-links.js",
@@ -168,7 +168,7 @@
     },
     {
       "path": "static/vendor/addon-fit.min.js",
-      "sha256": "a6a7bbb33569f16aa3e18d71425e34d035fc89a0b7e8cba084f8855f91aa38f1"
+      "sha256": "ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527"
     },
     {
       "path": "static/vendor/fonts/Excalifont-Regular.woff2",
@@ -176,11 +176,11 @@
     },
     {
       "path": "static/vendor/xterm.css",
-      "sha256": "ba8e6985669488981ccf40c0cefe3aba80722cb6c92de7ad628b0bd717faf2b6"
+      "sha256": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6"
     },
     {
       "path": "static/vendor/xterm.min.js",
-      "sha256": "4196e242ef1cf4c2adead8d97f4a772a69576076f70b095e004b4abbb049e7bf"
+      "sha256": "14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972"
     },
     {
       "path": "static/work-view.js",
