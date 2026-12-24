@@ -467,6 +467,14 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   .workspace-tab-add, .workspace-move { display: none; }
   /* one column on a phone: the other panes stay open, the sidebar switches */
   .pane:not(.active) { display: none; }
+  /* Chromium can reset a background document's scroll when its frame loses
+     layout. Keep the frame sized, outside the active pane's flow and focus order. */
+  #panes { position: relative; }
+  .workspace-group:not(.group-active):has(iframe.web:not([hidden])),
+  .pane:not(.active):has(iframe.web:not([hidden])) {
+    display: flex; position: absolute; inset: 0; overflow: clip;
+    visibility: hidden; pointer-events: none;
+  }
   /* A compact screen or 200% text can put the pane header below mid-screen.
      Keep its action menu as a scrollable viewport sheet, never PTY layout. */
   .p-menu { position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: min(60dvh, 420px); }
@@ -919,6 +927,7 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
 .account-invitation-guide { display: none; margin: 16px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
 body.public-account-auth-enabled .account-invitation-guide { display: block; }
+body.public-account-auth-enabled #account-public-auth-status[data-i18n="account.authExpired"] ~ .account-invitation-guide,
 body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .account-invitation-guide { display: none; }
 .account-invitation-guide h3 { margin: 0 0 14px; font-size: 14px; }
 .account-invitation-guide ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: account-step; }
@@ -1702,6 +1711,9 @@ body.accounting #btn-new { display: none !important; }
 .restore-rebind label { display: grid; gap: .4rem; margin: 1rem 0; }
 .restore-rebind select { max-width: 100%; }
 .restore-rebind-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+.restore-history { overflow-wrap: anywhere; }
+.restore-history .restore-actions { flex-wrap: wrap; }
+.restore-history .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 #dlg-compose .row { flex-wrap: wrap; }
 /* Blur cancellation must not move a close button between pointer down and up. */
