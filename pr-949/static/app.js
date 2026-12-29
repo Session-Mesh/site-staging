@@ -15,6 +15,7 @@ const whenTranslated = (init) => { translatedInits.push(init); };
 
 // Only executable entry code starts the mesh. Before start (and after
 // disposal) no local request or transport is permitted.
+/** @type {any} */ // Legacy application transport context.
 let meshContext = null;
 let meshStopped = false;
 // The transport's open() resolved (MeshUI.start): until then, and for good once it is unavailable, no
@@ -22,6 +23,7 @@ let meshStopped = false;
 let meshTransportOpen = false, meshTransportUnavailable = false, meshTransportDisposed = false;
 let meshTransportUnsubscribe = null;
 let meshPageSuspended = false, meshPageFinal = false, meshPageEpoch = 0;
+/** @type {any} */ // Legacy cache bindings and focus state.
 let meshPageCache = null;
 let meshCacheFocusRevision = 0;
 function localMeshEffectsAllowed() { return meshContext !== null && meshTransportOpen && !meshStopped && !meshPageSuspended; }
@@ -117,6 +119,8 @@ const LONG_PRESS_MS = 500;   // touch selection starts deliberately, never while
 const TOUCH_SLOP_PX = 8;
 // Acceleration: a slow drag follows the finger, a fast flick goes further (up to 4x).
 const swipeGain = (vel) => Math.min(4, 1 + 1.5 * Math.max(0, Math.abs(vel) - 0.4));   // vel in px/ms
+/** @param {number} x */
+const navigationEdge = x => x < 40 ? 'sessions' : x > innerWidth - 40 ? 'panes' : null;
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const enc = new TextEncoder();
 
@@ -143,6 +147,354 @@ const store = {
   },
 };
 
+const SESSION_WORKSPACES_KEY = "selectedWorkspace";
+let workspaceSupported = false;
+const workspaceReadOnly = () => meshContext?.capabilities.terminalMode === "output-only";
+const workspaceConfigRoot = document.createElement("section");
+workspaceConfigRoot.id = "workspace-config";
+workspaceConfigRoot.className = "config-section config-card workspace-config";
+workspaceConfigRoot.dataset.section = "workspaces";
+/** @typedef {import('./project-session-workspaces.ts').SessionWorkspace} SessionWorkspace */
+/** @typedef {Pick<import('./project-catalog.ts').ProjectSession, 'name' | 'created'>} WorkspaceIdentity */
+/** @typedef {{kind?: string, name?: string, created?: number, id?: string, agent?: {type?: string, session_id?: string, identity_source?: string, provisional?: boolean}}} WorkspaceRow */
+/** @type {ReturnType<typeof import('./project-session-workspaces.ts').mountSessionWorkspaces> | null} */
+let sessionWorkspaces = null;
+/** @type {Promise<void> | null} */
+let sessionWorkspacesLoading = null;
+let workspaceImportAttempt = 0;
+/** @type {string | null} */
+let workspaceInitialOpen = null;
+/** @type {string | null} */
+let workspaceRenderedId = null;
+/** @type {string | null} */
+let workspaceRenderedScope = null;
+/** @type {'loading' | 'ready' | 'partial' | 'unavailable'} */
+let workspaceScopeStatus = 'ready';
+let workspaceRestore = false, workspaceRestoreReady = false;
+let workspaceRestoreDeadline = 0;
+/** @type {{id: string, identity: WorkspaceIdentity, generation: number, deadline: number} | null} */
+let workspaceLaunchToOpen = null;
+/** @type {(WorkspaceIdentity & {id: string, workspaceId: string, scope: string | null}) | null} */
+let workspacePendingSelection = null;
+/** @type {{mark: Element, logo: HTMLImageElement, title: HTMLSpanElement, originalTitle: string, source: string | null, url: string | null} | null} */
+let workspaceBrand = null;
+/** @type {typeof import('./project-session-workspaces.ts').workspaceLogoUrl | null} */
+let makeWorkspaceLogoUrl = null;
+
+/** @param {WorkspaceRow | null | undefined} session @returns {WorkspaceIdentity | null} */
+function workspaceIdentity(session) {
+  if (session?.kind !== "mesh" || !rowAuthoritative(session) ||
+      typeof session.name !== "string" || typeof session.created !== "number" || !Number.isFinite(session.created)) return null;
+  return { name: session.name, created: session.created };
+}
+/** @param {WorkspaceRow | null | undefined} session */
+function sessionInWorkspace(session) {
+  if (workspaceRenderedId === null) return true;
+  if (session?.kind && session.kind !== "mesh") return false;
+  return typeof session?.name === "string" && typeof session.created === "number" &&
+    sessionWorkspaces?.includes({name: session.name, created: session.created}) === true;
+}
+function workspacePins() {
+  const pins = pinnedSessions();
+  if (workspaceRenderedId === null) return pins;
+  return pins.filter(pin => sessionInWorkspace(workspaceIdentity(liveOf(pin.id, pin.agent))));
+}
+
+/** @param {SessionWorkspace | null} workspace */
+function renderWorkspaceBrand(workspace) {
+  if (!workspaceBrand && !workspace) return;
+  if (!workspaceBrand) {
+    const root = $("#side .side-head .brand"), mark = $(".brand-logo", root);
+    const title = document.createElement("span"), logo = document.createElement("img");
+    title.className = "workspace-brand-title";
+    const originalTitle = root.textContent.trim();
+    logo.alt = ""; logo.className = "brand-logo workspace-brand-logo";
+    root.replaceChildren(mark, logo, title);
+    workspaceBrand = { mark, logo, title, originalTitle, source: null, url: null };
+    logo.addEventListener('error', () => {
+      if (!workspaceBrand?.url || workspaceBrand.logo !== logo || logo.getAttribute('src') !== workspaceBrand.url) return;
+      URL.revokeObjectURL(workspaceBrand.url);
+      workspaceBrand.url = null;
+      logo.hidden = true;
+      mark.removeAttribute('display');
+    });
+  }
+  const { mark, logo, title, originalTitle } = workspaceBrand;
+  const source = workspace?.logo || null;
+  if (workspaceBrand.source !== source) {
+    if (workspaceBrand.url) URL.revokeObjectURL(workspaceBrand.url);
+    workspaceBrand.source = source;
+    workspaceBrand.url = source ? makeWorkspaceLogoUrl?.(source) ?? null : null;
+  }
+  const src = workspaceBrand.url;
+  if (src) {
+    mark.setAttribute("display", "none");
+    if (logo.getAttribute("src") !== src) logo.src = src;
+  } else {
+    mark.removeAttribute("display");
+    logo.removeAttribute("src");
+  }
+  logo.hidden = !src;
+  title.textContent = workspace?.title || originalTitle;
+  title.title = workspace?.title ?? "";
+}
+
+function refreshWorkspaceTerminalSize() {
+  const mode = sizeTakeoverMode();
+  for (const input of $("#dlg-config").querySelectorAll('[name="size-takeover"]')) input.checked = input.value === mode;
+  for (const pane of panes) if (pane.conn && !pane.termEl.hidden) pane.followPtySize(pane.conn);
+}
+
+function restoreWorkspaceSession() {
+  if (!workspaceRestore || !workspaceRestoreReady || !inventoryObserved || restoringWorkspace || meshPageCache ||
+      document.querySelector("dialog:modal") || !localMeshEffectsAllowed()) return;
+  // The phone's ordinary line follows the active pane. An automatic workspace
+  // selection must never retarget text or a pending submit to another session.
+  if (inlinePhoneBusy() || lineDirect || performance.now() > workspaceRestoreDeadline) {
+    workspaceRestore = false;
+    return;
+  }
+  const last = sessionWorkspaces?.lastSession();
+  if (!last) { workspaceRestore = false; return; }
+  const rows = /** @type {WorkspaceRow[]} */ (data.mesh);
+  const session = rows.find(row => row.name === last.name && row.created === last.created && rowAuthoritative(row));
+  if (!session || typeof session.id !== "string") return;
+  workspaceRestore = false;
+  if (active?.id === session.id) return;
+  const pane = panes.find(row => row.id === session.id);
+  if (pane) setActive(pane, true);
+  else if (active?.id) addTab(active.group, session.id);
+  else (active || panes[0])?.show(session.id, false, { focusTerminal: false });
+}
+
+/** @type {Parameters<typeof import('./project-session-workspaces.ts').mountSessionWorkspaces>[0]["onChange"]} */
+function updateWorkspaceScope(workspace, status, currentId) {
+  if (!localMeshEffectsAllowed()) return;
+  // bootMesh consumes the notification query as soon as it opens the session.
+  // A delayed workspace import must still respect that initial navigation.
+  const initialOpen = workspaceInitialOpen !== null && currentId === workspaceInitialOpen;
+  if (workspace || currentId === null) workspaceInitialOpen = null;
+  const returnToHistory = !currentId && workspaceRenderedId !== null && store.get("tab", "live") === "hist";
+  const scope = workspace ? workspace.work ? `${workspace.work.kind}:${workspace.work.id}`
+    : `native:${workspace.machineId}:${workspace.projectId}` : null;
+  workspaceScopeStatus = status;
+  const selectionChanged = workspaceRenderedId !== currentId;
+  if (selectionChanged || workspaceRenderedScope !== scope) {
+    workspaceRenderedId = currentId;
+    workspaceRenderedScope = scope;
+    workspaceLaunchToOpen = null;
+    workspacePendingSelection = null;
+    workspaceRestore = Boolean(workspace) && !initialOpen;
+    workspaceRestoreDeadline = performance.now() + 15000;
+  }
+  workspaceRestoreReady = status === "ready" || status === "partial";
+  renderWorkspaceBrand(workspace);
+  const themes = meshThemes();
+  themes?.runtime?.override(themes.THEMES.find(theme => theme.id === workspace?.theme)?.id ?? null);
+  // A missing profile and All sessions both have no theme override.
+  if (themes && selectionChanged && !workspace) renderThemeSelect($("#theme-select"));
+  refreshWorkspaceTerminalSize();
+  const historyTab = $("#tab-hist");
+  historyTab.hidden = Boolean(currentId);
+  if (currentId && tab === "hist") setTab("live", false);
+  else if (returnToHistory) setTab("hist", false);
+  else renderLists();
+  restoreWorkspaceSession();
+  settleWorkspaceSelection();
+  if (workspaceRestoreReady) void sessionRequestGate.reconsider();
+}
+
+/** @param {{id: string, created?: number}} source */
+function shouldPromptWorkspaceRequest(source) {
+  if (!sessionWorkspaces && savedWorkspaceId()) return false;
+  if (workspaceRenderedId === null) return true;
+  return typeof source?.created === "number" && Number.isFinite(source.created) &&
+    sessionWorkspaces?.includes({ name: source.id, created: source.created }) === true;
+}
+
+function workspaceSelectionPending() {
+  return !sessionWorkspaces?.active() && Boolean(workspaceRenderedId || (!sessionWorkspaces && savedWorkspaceId()));
+}
+
+function savedWorkspaceId() {
+  if (!meshContext) return null;
+  try {
+    const id = sessionStorage.getItem(`${meshContext.storagePrefix}.${SESSION_WORKSPACES_KEY}`);
+    return id && /^[A-Za-z0-9_-]{1,80}$/.test(id) ? id : null;
+  } catch { return null; }
+}
+
+/** @param {WorkspaceRow | null | undefined} session */
+function rememberWorkspaceSession(session) {
+  if (workspaceRestore || !sessionWorkspaces?.active()) return;
+  const identity = workspaceIdentity(session);
+  if (identity && sessionWorkspaces.includes(identity)) sessionWorkspaces.remember(identity);
+}
+
+function settleWorkspaceSelection() {
+  const pending = workspacePendingSelection;
+  if (!pending) return;
+  const workspace = sessionWorkspaces?.active();
+  if (active?.id !== pending.id || workspace?.id !== pending.workspaceId
+      || sessionWorkspaces?.scopeKey() !== pending.scope) {
+    workspacePendingSelection = null;
+    return;
+  }
+  if (!workspaceRestoreReady) return;
+  const selected = find(pending.id);
+  const identity = workspaceIdentity(selected);
+  if (!identity) {
+    if (!selected && inventoryObserved && Progress.complete(lastListing)) workspacePendingSelection = null;
+    return;
+  }
+  workspacePendingSelection = null;
+  if (identity.name === pending.name && identity.created === pending.created) {
+    rememberWorkspaceSession(selected);
+  }
+}
+
+/** @param {string | number | null} [attempt] */
+function importProjectsModule(attempt = null) {
+  const version = encodeURIComponent($("meta[name=client-version]").content);
+  const retryQuery = attempt === null ? "" : `&attempt=${attempt}`;
+  return import(`${window.MESH_STATIC_ROOT}projects.js?v=${version}${retryQuery}`);
+}
+
+/** @param {Promise<unknown>} [initial] */
+function startSessionWorkspaces(initial) {
+  if (!workspaceSupported || !localMeshEffectsAllowed()) return Promise.resolve();
+  if (sessionWorkspacesLoading) return sessionWorkspacesLoading;
+  if (sessionWorkspaces) return sessionWorkspaces.refresh();
+  const storageKey = `${meshContext.storagePrefix}.${SESSION_WORKSPACES_KEY}`;
+  const attempt = workspaceImportAttempt++;
+  sessionWorkspacesLoading = importProjectsModule(attempt ? `workspace-${attempt}` : null)
+    .then(/** @param {typeof import('./project-session-workspaces.ts')} module */ module => {
+      if (!localMeshEffectsAllowed() || typeof module.mountSessionWorkspaces !== "function") return;
+      makeWorkspaceLogoUrl = module.workspaceLogoUrl;
+      sessionWorkspaces = module.mountSessionWorkspaces({
+        root: workspaceConfigRoot, request: requestLocal, translate: configTranslate,
+        initial, readOnly: workspaceReadOnly(), notice: message => flashLong(message),
+        selection: {
+          read: savedWorkspaceId,
+          write: id => {
+            if (id) sessionStorage.setItem(storageKey, id);
+            else sessionStorage.removeItem(storageKey);
+          },
+        },
+        sessions: () => data.mesh.flatMap(/** @param {WorkspaceRow} session */ session => {
+          const identity = workspaceIdentity(session);
+          if (!identity) return [];
+          const agent = session.agent;
+          const source = agent?.identity_source;
+          // Only observed agent identities may join historical Work references.
+          const verified = agent && !agent.provisional && typeof agent.type === 'string';
+          const conversation = verified && typeof agent.session_id === 'string' && agent.session_id
+            && source !== 'history_cwd' && source !== 'cwd_unique'
+            && !(typeof source === 'string' && source.startsWith('unique_')) ? agent.session_id : undefined;
+          return [{ ...identity, label: label(session), agent: verified ? agent.type : undefined, conversation }];
+        }),
+        themes: () => (meshThemes()?.THEMES ?? [{ id: "default" }]).map(({ id }) =>
+          ({ id, label: configTranslate(meshThemes()?.themeLabelKey(id) ?? "theme.default") })),
+        onChange: updateWorkspaceScope,
+      });
+      return sessionWorkspaces.ready;
+    }).catch(() => {}).finally(() => { sessionWorkspacesLoading = null; });
+  return sessionWorkspacesLoading;
+}
+
+/** @type {HTMLButtonElement} */
+const workspaceMenuButton = $("#workspace-menu-button");
+let workspaceMenuAttempt = 0;
+/** @param {'current' | 'first' | 'last'} focus */
+async function showWorkspaceMenu(focus = 'current') {
+  if (!workspaceSupported || !localMeshEffectsAllowed() || document.querySelector('dialog:modal')) return;
+  const attempt = ++workspaceMenuAttempt;
+  if (!sessionWorkspaces || sessionWorkspacesLoading) {
+    // The import can complete after the user has left the trigger. Keep that navigation in charge.
+    const pending = new AbortController();
+    const cancel = () => {
+      if (attempt === workspaceMenuAttempt) workspaceMenuAttempt++;
+      pending.abort();
+    };
+    /** @param {Event} event */
+    const outside = event => { if (!(event.target instanceof Node) || !workspaceMenuButton.contains(event.target)) cancel(); };
+    document.addEventListener('pointerdown', outside, {capture: true, signal: pending.signal});
+    document.addEventListener('focusin', outside, {signal: pending.signal});
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') cancel(); }, {capture: true, signal: pending.signal});
+    try { await startSessionWorkspaces(); } finally { pending.abort(); }
+  }
+  if (attempt !== workspaceMenuAttempt || !localMeshEffectsAllowed() || document.querySelector('dialog:modal')) return;
+  if (!sessionWorkspaces) { flash(t("workspaces.unavailable")); return; }
+  sessionWorkspaces.toggleSwitchMenu(workspaceMenuButton, () => {
+    if (!localMeshEffectsAllowed()) return;
+    if (configPanel.open('workspaces')) sessionWorkspaces?.create();
+  }, focus);
+}
+workspaceMenuButton.addEventListener('click', () => { void showWorkspaceMenu(); });
+workspaceMenuButton.addEventListener('keydown', event => {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  event.stopPropagation();
+  void showWorkspaceMenu(event.key === 'ArrowDown' ? 'first' : 'last');
+});
+
+function showWorkspaceSettings() {
+  if (sessionWorkspaces) { void startSessionWorkspaces(); return; }
+  const notice = document.createElement("p");
+  notice.className = "mute";
+  notice.setAttribute("role", "status");
+  notice.textContent = configTranslate("workspaces.loading");
+  workspaceConfigRoot.replaceChildren(notice);
+  void startSessionWorkspaces().then(() => {
+    if (sessionWorkspaces || !workspaceConfigRoot.contains(notice)) return;
+    notice.textContent = configTranslate("workspaces.unavailable");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = configTranslate("workspaces.retry");
+    retry.addEventListener("click", showWorkspaceSettings);
+    workspaceConfigRoot.append(retry);
+  });
+}
+
+async function bootstrapWorkspaces() {
+  if (!localMeshEffectsAllowed()) return;
+  // Discover support through this transport only. A scoped runner may not
+  // expose owner configuration. Empty instances keep the Projects bundle lazy.
+  const initial = (async () => {
+    try {
+      const response = await requestLocal("/api/workspaces", {cache: "no-store", signal: AbortSignal.timeout(15000)});
+      return response.status === 200 ? await response.json() : null;
+    } catch { return null; }
+  })();
+  if (savedWorkspaceId()) {
+    workspaceSupported = true;
+    workspaceMenuButton.disabled = false;
+    return startSessionWorkspaces(initial);
+  }
+  const snapshot = await initial;
+  if (!localMeshEffectsAllowed() || sessionWorkspaces || sessionWorkspacesLoading) return;
+  if (Array.isArray(snapshot?.profiles) && Number.isSafeInteger(snapshot.revision)) {
+    workspaceSupported = true;
+    workspaceMenuButton.disabled = false;
+    if (snapshot.profiles.length) await startSessionWorkspaces(initial);
+  }
+}
+function refreshWorkspaceProfiles() {
+  if (!localMeshEffectsAllowed() || sessionWorkspacesLoading) return;
+  if (sessionWorkspaces) void sessionWorkspaces.refresh();
+  else if (!workspaceSupported || savedWorkspaceId()) void bootstrapWorkspaces();
+}
+
+window.addEventListener("mesh-project-membership-changed", event => {
+  if (!localMeshEffectsAllowed()) return;
+  const workspace = sessionWorkspaces?.active();
+  const receipt = /** @type {CustomEvent<{project_id: string, machine_id: string}>} */ (event).detail;
+  if (workspace && receipt?.project_id === workspace.projectId && receipt.machine_id === workspace.machineId) {
+    void sessionWorkspaces?.refresh();
+  }
+});
+
 let data = { mesh: [], external: [], home: "" };
 let mobileSessionFilter = "all";
 /** @type {{type: string, id: string}|null} */
@@ -161,6 +513,7 @@ let clientCatalogue = null;
 // answer, `data` holds the sessions this device knew at its last listing, marked provisional.
 const Progress = globalThis.MeshSessionsProgress;
 let inventoryLoaded = false;   // a listing from the server has been applied
+/** @type {any} */ // Legacy incremental listing, decoded by Progress.
 let lastListing = null;   // the last listing applied, as the server sent it (merged when incremental)
 let sessionInfoInventoryReady = false;
 let inventoryPoller = null;
@@ -532,10 +885,25 @@ function clearBoardModified(sessionId) {
 // a past conversation: "h:<agent>:<id>" (strict: it also comes from URLs and saved layouts)
 const isHist = (id) => ClientPresentation.historyAddress(id) !== null;
 
+/** @type {ReturnType<typeof setTimeout> | undefined} */
 let flashTimer;
-function flash(msg, ms = 1600) {
+/** @param {string} msg @param {number} [ms] @param {{label: string, run: () => void} | null} [action] */
+function flash(msg, ms = 1600, action = null) {
   const el = $("#flash");
   el.textContent = msg;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn sm";
+    button.textContent = action.label;
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      el.hidden = true;
+      clearTimeout(flashTimer);
+      action.run();
+    }, { once: true });
+    el.append(" ", button);
+  }
   el.hidden = false;
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => (el.hidden = true), ms);
@@ -558,6 +926,7 @@ const flashLong = (msg) => flash(msg, Math.min(60000, Math.max(8000, 1600 + 70 *
 // card for an outside terminal, or a placeholder. The active pane receives
 // sidebar clicks, the phone key bar, the composer and file uploads.
 
+/** @type {any[]} */ // Legacy pane collection. Individual workspace operations use the existing pane API.
 const panes = [];
 // A workspace is only a browser-local arrangement.  A Pane remains the owner
 // of its terminal/iframe: a group merely reparents already mounted panes and
@@ -1277,7 +1646,15 @@ class Pane {
       if (!localMeshEffectsAllowed() || outputOnlyTerminal() || this.conn?.replaying || this.conn?.draining) return;
       this.sendRaw(Uint8Array.from(d, (c) => c.charCodeAt(0)), true);
     });
-    t.onResize(() => this.sendSize());
+    t.onResize(() => {
+      this.sendSize();
+      // The virtual scrollbar syncs its dimensions after fit. Restore the
+      // reader only if the same attachment and reading anchor still own it.
+      const c = this.conn, anchor = c?.preserveViewport;
+      if (anchor) requestAnimationFrame(() => {
+        if (this.conn === c && c.preserveViewport === anchor) this.restoreReaderViewport(c);
+      });
+    });
     t.textarea.addEventListener("focus", () => { setActive(this); this.retakeSize(); });
     this.wireFocusReports();
     this.wireCopyOnSelect();
@@ -2440,7 +2817,7 @@ class Pane {
       abandon();   // a still-pending copy of the previous click is superseded
       const bar = e.target;
       // a press on the scrollbar selects nothing: no copy
-      if (bar.classList?.contains("xterm-viewport") && e.offsetX >= bar.clientWidth) return;
+      if (bar.closest?.(".xterm :is(.scrollbar, .xterm-scrollbar)")) return;
       forced = MeshTerminalLinks.forcesSelection(e, shortcutPlatform);   // forces a selection past mouse tracking
       window.addEventListener("mouseup", release, true);
       window.addEventListener("blur", abandon);
@@ -2645,9 +3022,10 @@ class Pane {
     const send = () => {
       // A steady cadence is easier for a fullscreen TUI to render than four
       // same-frame wheel bursts, while the queue preserves fast finger moves.
-      const n = Math.min(Math.abs(pending), 2), dir = Math.sign(pending), px = step();
+      // Each synthetic notch is one line. Pixel deltas trigger trackpad scaling in xterm 6.
+      const n = Math.min(Math.abs(pending), 2), dir = Math.sign(pending);
       for (let i = 0; i < n; i++)
-        screen().dispatchEvent(new WheelEvent("wheel", { deltaY: dir * px, deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+        screen().dispatchEvent(new WheelEvent("wheel", { deltaY: dir, deltaMode: WheelEvent.DOM_DELTA_LINE,
           clientX: x, clientY: y, bubbles: true, cancelable: true }));
       pending -= dir * n;
       pump = pending ? requestAnimationFrame(send) : 0;
@@ -2660,17 +3038,19 @@ class Pane {
       if (term.buffer.active.type === "normal" && !piWheel) {   // the scrollback is here, whatever the program tracks: scroll it at once,
         this.noteUserScroll(dy > 0);
         this.holdOutput();   // (xterm re-syncs the viewport on every write: let the output wait)
-        const px = Math.trunc(acc), vp = $(".xterm-viewport", this.termEl);   // to the pixel, like the
-        if (px && vp) {
-          acc -= px;
-          // xterm updates buffer.viewportY from the native scroll event, not
-          // synchronously with scrollTop.  If this actual finger movement
-          // reaches the native end, commit that intent before a touchend/live
-          // packet can advance baseY in the gap.
-          const end = vp.scrollHeight - vp.clientHeight;
-          if (px > 0 && vp.scrollTop + px >= end - 1) this.resumeFollowing();
-          vp.scrollTop += px;
-        }   // native viewport at the right edge (xterm follows its scroll event)
+        // xterm 6 virtualizes the viewport. Only its internal viewport accepts
+        // fractional rows. Keep accumulated distance on the public integer fallback.
+        const height = screen().clientHeight / term.rows;
+        if (!(height > 0)) return;
+        const viewport = term._core?._viewport;
+        if (typeof viewport?.scrollLines === "function") {
+          viewport.scrollLines(acc / height);
+          acc = 0;
+        } else {
+          const rows = Math.trunc(acc / height);
+          if (rows) { acc -= rows * height; term.scrollLines(rows); }
+        }
+        if (dy > 0 && term.buffer.active.viewportY === term.buffer.active.baseY) this.resumeFollowing();
         return;
       }
       const px = step(), n = Math.trunc(acc / px);
@@ -2748,7 +3128,7 @@ class Pane {
         clearLongPress();
       }
       // Horizontal edge navigation does not become terminal wheel input.
-      if (narrow() && (x0 < 40 || x0 > innerWidth - 40)
+      if (narrow() && navigationEdge(x0)
           && Math.abs(p.clientX - x0) >= 2 * Math.abs(p.clientY - y0)) {
         vel = 0;
         return;
@@ -2855,33 +3235,56 @@ class Pane {
       c.fullscreenScrolledUp = true;
       schedule();
     };
-    const sendAlternateReturn = (c, screen, x, y, deltaY) => {
+    /**
+     * @param {{ closed: boolean }} c
+     * @param {Element} screen
+     * @param {number} x
+     * @param {number} y
+     */
+    const sendAlternateReturn = (c, screen, x, y) => {
       if (this.conn !== c || c.closed || !hasFullscreenWheelView() || !screen.isConnected) {
         cancelAlternateReturn();
         return;
       }
       const count = Math.min(2, alternateReturnRemaining);
       for (let i = 0; i < count; i++) screen.dispatchEvent(new WheelEvent("wheel", {
-        deltaY, deltaMode: WheelEvent.DOM_DELTA_PIXEL, clientX: x, clientY: y, bubbles: true, cancelable: true,
+        deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: x, clientY: y, bubbles: true, cancelable: true,
       }));
       alternateReturnRemaining -= count;
       if (alternateReturnRemaining) alternateReturnFrame = requestAnimationFrame(() => {
-        sendAlternateReturn(c, screen, x, y, deltaY);
+        sendAlternateReturn(c, screen, x, y);
       });
       else {
         alternateReturnFrame = 0;
         refresh();
       }
     };
+    const scrollbar = $(".xterm :is(.scrollbar.vertical, .xterm-scrollbar.xterm-vertical)", this.termEl);
+    let scrollbarGesture = false;
     term.onScroll(() => {
       schedule();
       this.commitFollowAtBottom();
       const c = this.conn;
+      if (scrollbarGesture && term.buffer.active.type === "normal") {
+        // Recording the drag drops the old anchor. Save the new row afterwards,
+        // including when a track press emits only one synchronous scroll.
+        this.noteUserScroll(true);
+        this.preserveReaderViewport(c);
+        return;
+      }
       if (c?.readerScrollIntentUntil >= performance.now()
           && this.term.buffer.active.viewportY !== c.readerScrollStartY) {
         c.readerScrollIntentUntil = 0;
         this.preserveReaderViewport(c);
       }
+      if (!c?.bottomSync || term.buffer.active.viewportY === term.buffer.active.baseY) return;
+      // Let the virtual viewport finish dispatching before correcting stale motion.
+      queueMicrotask(() => {
+        if (this.conn !== c || !c.bottomSync || !c.followOutput || c.closed) return;
+        c.bottomSync = false;
+        const b = term.buffer.active;
+        if (b.type === "normal" && b.viewportY < b.baseY) term.scrollToBottom();
+      });
     });
     term.onWriteParsed(() => {
       this.restoreReaderViewport();
@@ -2900,26 +3303,7 @@ class Pane {
       }
       schedule();
     });
-    const viewport = $(".xterm-viewport", this.termEl);
-    let scrollbarGesture = false;
-    viewport?.addEventListener("scroll", () => {
-      schedule();
-      const c = this.conn, b = term.buffer.active;
-      // scrollToBottom moves xterm's logical viewport synchronously, whereas
-      // the DOM viewport can still deliver an older scrollTop on a later
-      // frame. Retain only an explicit button jump until the native viewport
-      // has acknowledged its bottom position. A later real gesture clears
-      // bottomSync in noteUserScroll(), so this never pins history readers.
-      if (c?.bottomSync) {
-        if (!c.followOutput || b.type !== "normal") c.bottomSync = false;
-        else if (b.viewportY < b.baseY) term.scrollToBottom();
-        else if (viewport.scrollTop >= viewport.scrollHeight - viewport.clientHeight - 1) c.bottomSync = false;
-      }
-      if (scrollbarGesture) this.noteUserScroll(true);
-    }, { passive: true });
-    // A wheel is a history gesture. The viewport's own pointerdown is the
-    // scrollbar track/thumb, not a terminal click; both can intentionally
-    // leave the bottom and both can return to it.
+    // The wheel and the scrollbar can both leave and return to the live end.
     this.termEl.addEventListener("wheel", (e) => {
       if (hasFullscreenWheelView()) {
         // The TUI owns its scroll position, so xterm cannot tell us whether it
@@ -2929,9 +3313,16 @@ class Pane {
         if (e.deltaY < 0) markFullscreenHistory();
       } else this.noteUserScroll(e.deltaY > 0);
     }, { passive: true, capture: true });
-    viewport?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
-    viewport?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
-    viewport?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
+    // xterm jumps on track press before a phone edge swipe has a direction.
+    // Leave touch movement to the pane and edge handlers. Keep thumb drags,
+    // mouse clicks and pen presses on xterm's normal path.
+    scrollbar?.addEventListener("pointerdown", /** @param {PointerEvent} event */ event => {
+      if (event.pointerType === "touch" && narrow() && event.target === scrollbar
+          && navigationEdge(event.clientX)) event.stopImmediatePropagation();
+    }, { capture: true });
+    scrollbar?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true, capture: true });
+    scrollbar?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
+    scrollbar?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
     this.termEl.addEventListener("keydown", (e) => {
       if (hasFullscreenWheelView() && ["PageUp", "Home"].includes(e.key)) {
         if (term.buffer.active.type === "normal") this.noteUserScroll();
@@ -2952,8 +3343,7 @@ class Pane {
           alternateReturnRemaining = Math.min(ALT_RETURN_NOTCHES * 4,
             alternateReturnRemaining + ALT_RETURN_NOTCHES);
           if (!alternateReturnFrame) alternateReturnFrame = requestAnimationFrame(() => sendAlternateReturn(c, screen,
-            box.left + box.width / 2, box.top + box.height / 2,
-            SWIPE_ROWS * box.height / Math.max(1, term.rows)));
+            box.left + box.width / 2, box.top + box.height / 2));
         }
         // A recovered fullscreen TUI can also have real xterm normal-buffer
         // history. Return both views when both are available.
@@ -3020,6 +3410,8 @@ class Pane {
 
   show(id, force = false, opts = {}) {
     if (!localMeshEffectsAllowed()) return;
+    if (this === active && id !== this.id) workspaceLaunchToOpen = null;
+    if (this === active && id !== workspacePendingSelection?.id) workspacePendingSelection = null;
     if (isHist(id)) return this.showHist(id, force);
     const s = find(id);
     if (!s) return;
@@ -3098,6 +3490,7 @@ class Pane {
     }
     this.header();
     saveLayout();
+    if (this === active) rememberWorkspaceSession(s);
     renderLists();
     if (opts.focusTerminal) this.focusSelectedTerminal();
   }
@@ -4175,10 +4568,6 @@ class Pane {
     this.invalidateActionView(); this.actionDisposed = true; this.abandonCopyOnSelect?.();
     observePaneActions(this); this.paneMenu.dispose();
     this.resetFrameHistory(); this.detach();
-    // Pinned xterm reset queues viewport syncs that dispose does not cancel.
-    // Retire only this closed viewport before its renderer is destroyed.
-    const viewport = this.term._core?.viewport;
-    if (viewport) viewport.syncScrollArea = () => {};
     this.term.dispose();
     this.inputOrigin?.dispose();
     for (const lease of this.inputLeases.values()) lease.retire();
@@ -5004,11 +5393,14 @@ window.addEventListener("message", (e) => {
 
 let activeSeq = 0;   // orders panes by how recently they were active (Pane.activeAt)
 function setActive(p, persist = false) {
+  if (persist) workspaceRestore = false;
+  if (persist && p?.id !== workspacePendingSelection?.id) workspacePendingSelection = null;
   if (active === p) {
     syncMobileRawScrollAction();
     if (persist) saveLayout();
     return;
   }
+  workspaceLaunchToOpen = null;
   if (narrow()) {
     active?.stopGlide?.();
     active?.preserveReaderViewport();
@@ -5030,6 +5422,7 @@ function setActive(p, persist = false) {
   if (p?.infoDisclosure.open) void p.refreshSessionInfo();
   if (p?.conn && p.inputAcks) p.renderRetainedInput();
   if (persist) saveLayout();
+  if (p?.id) rememberWorkspaceSession(find(p.id));
   updateKeys();
   if (narrow() && p) requestAnimationFrame(() => {
     if (active === p) p.restoreReaderViewport();
@@ -5188,7 +5581,7 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
-/** @param {WorkspaceGroup | null | undefined} group */
+/** @param {WorkspaceGroup | null | undefined} group @param {string | null} [id] */
 function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
@@ -5997,7 +6390,7 @@ window.addEventListener("storage", e => {
 });
 
 function pinnedHtml(query) {
-  const pins = pinnedSessions().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));
+  const pins = workspacePins().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));
   if (!pins.length) return "";
   const f = folded.has("pins");
   return `<section class="pinned-sessions"><button class="group ${f ? "folded" : ""}" data-group="pins" title="${esc(t("pins.groupTitle"))}">
@@ -6255,7 +6648,10 @@ function portfolioHtml(portfolio) {
       <div class="meta portfolio-note">${esc(portfolio.mesh_sessions?.state === "unavailable" ? t("portfolio.meshUnavailable") : t("portfolio.meshMalformed"))}</div>
       ${portfolioProvenanceHtml(portfolio)}</section>`;
   }
-  const directories = portfolio.mesh_sessions?.directories;
+  const scoped = workspaceRenderedId !== null;
+  const directories = scoped ? portfolio.mesh_sessions.directories.map(/** @param {{cwd: string, sessions: WorkspaceRow[]}} row */ row => ({
+    ...row, sessions: row.sessions.filter(sessionInWorkspace),
+  })).filter(/** @param {{sessions: WorkspaceRow[]}} row */ row => row.sessions.length > 0) : portfolio.mesh_sessions.directories;
   if (!Array.isArray(directories)) return "";
   const rows = directories.map((row) => {
     const cwd = typeof row.cwd === "string" ? short(row.cwd) : t("portfolio.unknownDirectory");
@@ -6264,13 +6660,14 @@ function portfolioHtml(portfolio) {
     const control = selector ? `<button class="btn ghost portfolio-diff-button" data-portfolio-diff="${esc(selector)}" data-portfolio-cwd="${esc(row.cwd)}">${esc(t("portfolio.diffButton"))}</button>` : "";
     return `<div class="portfolio-row"><span>${esc(cwd)}</span><span class="count">${count}</span>${control}</div>`;
   }).join("");
-  const unlocated = Array.isArray(portfolio.mesh_sessions?.unlocated) ? portfolio.mesh_sessions.unlocated.length : 0;
+  const unlocated = Array.isArray(portfolio.mesh_sessions?.unlocated)
+    ? portfolio.mesh_sessions.unlocated.filter(sessionInWorkspace).length : 0;
+  if (scoped && !directories.length && !unlocated) return "";
   return `<section class="portfolio" aria-label="${esc(t("portfolio.inventoryLabel"))}">
     <div class="group portfolio-head"><span>${esc(t("portfolio.title"))}</span><span class="count">${directories.length}</span></div>
     ${rows || `<div class="meta portfolio-note">${esc(t("portfolio.noDirectory"))}</div>`}
     ${unlocated ? `<div class="meta portfolio-note">${esc(t("portfolio.unlocated", { n: unlocated }))}</div>` : ""}
-    ${worktreeNote(portfolio.worktrees)}
-    ${portfolioProvenanceHtml(portfolio)}
+    ${scoped ? "" : worktreeNote(portfolio.worktrees) + portfolioProvenanceHtml(portfolio)}
     <div class="meta portfolio-note">${esc(t("portfolio.historyNotCollected"))}</div>
   </section>`;
 }
@@ -6422,12 +6819,7 @@ function renderList(completedDrop = false) {
   if (listBusy || listPointerHeld || pinReorderBusy || (focusedRow && !completedDrop)) {
     syncAccountBadges();
     pendingListRender = true;
-    if (narrow()) {
-      const all = [...data.mesh, ...data.external];
-      const waiting = all.filter(s => state(s) === "wait").length;
-      const unread = all.filter(s => state(s) === "unread").length;
-      showTodoCount(waiting + unread, waiting, unread);
-    }
+    if (narrow()) updateTodoCount();
     return;
   }
   const q = $("#filter").value.trim().toLowerCase();
@@ -6435,7 +6827,7 @@ function renderList(completedDrop = false) {
     label: label(s), name: s.name, directory: s.cwd, folder: s.folder,
     agent: s.agent?.type || s.known_agent,
   }, [s.aliases, s.cmd, s.known_agent, s.agent?.last, s.agent?.said].flat()).includes(q);
-  const all = [...data.mesh, ...data.external];
+  const all = [...data.mesh, ...data.external].filter(sessionInWorkspace);
   const remoteCount = document.querySelectorAll(".account-runner-session-menu li button").length;
   const sessionCount = document.body.classList.contains("public-account-auth-enabled") && remoteCount
     ? remoteCount : all.length + remoteCount;
@@ -6448,17 +6840,22 @@ function renderList(completedDrop = false) {
   const activeOrder = working.map((s) => s.id).join("\0");
   const batchOwed = listBatch.cancel();   // the batched render it replaces also drew history and explorer
   listModel = { q, waiting: waiting.filter(match), unread: unread.filter(match), working: working.filter(match),
-    mesh: shownMesh().filter(match), external: data.external.filter(match) };
+    mesh: shownMesh().filter(sessionInWorkspace).filter(match),
+    external: data.external.filter(sessionInWorkspace).filter(match) };
   drawList();
   if (tab === "live") {
     const parts = [t("list.foot.sessions", { n: sessionCount })];
+    if (workspaceRenderedId !== null) {
+      if (workspaceScopeStatus !== 'ready') parts.push(t(`workspaces.${workspaceScopeStatus}`));
+      else if (sessionCount === 0) parts.push(t('workspaces.noMatches'));
+    }
     if (!remoteCount) parts.push(t("list.foot.active", { n: working.length }));
     if (waiting.length) parts.push(t("list.foot.waiting", { n: waiting.length }));
     if (unread.length) parts.push(t("list.foot.unread", { n: unread.length }));
     $("#foot").textContent = parts.join(" · ");
   }
   $("#n-live").textContent = sessionCount;
-  showTodoCount(waiting.length + unread.length, waiting.length, unread.length);
+  updateTodoCount();
   if (pendingListRender && renderedActiveOrder !== null && activeOrder !== renderedActiveOrder) {
     const message = t("list.activeOrderUpdated");
     const status = $("#active-order-status");
@@ -6483,7 +6880,7 @@ const pinReorder = Progress.createPinReorder({
     const shown = localMeshEffectsAllowed() && tab === "live" && !folded.has("pins")
       && (!narrow() || document.body.classList.contains("drawer"));
     return { order: pins.map(Progress.pinKey), query,
-      visible: shown ? pins.filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query)).map(Progress.pinKey) : [] };
+      visible: shown ? workspacePins().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query)).map(Progress.pinKey) : [] };
   },
   canStart: () => !listBusy && !localActionUnavailable() && tab === "live"
     && (!narrow() || document.body.classList.contains("drawer")),
@@ -6504,9 +6901,12 @@ const pinReorder = Progress.createPinReorder({
   },
 });
 
-// the count of sessions needing me, where it is seen without opening the menu
-/** @param {number} n @param {number} waiting @param {number} unread */
-function showTodoCount(n, waiting, unread) {
+// Global counts include decisions from outside the selected workspace.
+function updateTodoCount() {
+  const all = [...data.mesh, ...data.external];
+  const waiting = all.filter(s => state(s) === "wait").length;
+  const unread = all.filter(s => state(s) === "unread").length;
+  const n = Math.max(waiting + unread, sessionRequestGate.pendingIds?.().length ?? 0);
   document.title = n ? t("list.titleWithCount", { n }) : "Session Mesh";
   const decisions = waiting + pendingMobileDecisions().length;
   $("#btn-menu").dataset.badge = decisions || "";
@@ -6518,10 +6918,12 @@ function showTodoCount(n, waiting, unread) {
 function pendingMobileDecisions() {
   const listing = /** @type {{sessionRequests?:unknown,agentMailConsent?:unknown,forgeWatchRequests?:unknown}} */ (data);
   const rows = [];
+  // The pending queue already validates requests and excludes settled decisions.
+  const pending = new Set(sessionRequestGate.pendingIds());
   for (const request of Array.isArray(listing.sessionRequests) ? listing.sessionRequests : []) {
     if (request && typeof request.id === "string" && ["pending", "claimed"].includes(request.state) &&
         ["create", "restart", "switch_account", "settings", "assign_folder"].includes(request.action) &&
-        typeof request.source?.id === "string") {
+        typeof request.source?.id === "string" && pending.delete(request.id)) {
       rows.push({type: "session", id: request.id, name: request.source.id, label: "mobile.sessionRequest"});
     }
   }
@@ -6818,12 +7220,26 @@ $("#hlist").addEventListener("click", onListClick);
 // the mesh opens its terminal instead of its card. opts.focus === false shows
 // it without giving the terminal the keyboard (a request from a document).
 function openSession(id, opts = {}) {
+  workspaceLaunchToOpen = null;
+  workspacePendingSelection = null;
+  workspaceRestore = false;
   const focus = opts.focus !== false;
   if (isHist(id)) {
     const [, agent, sid] = id.split(":");
     const live = liveOf(sid, agent);
     if (live?.kind === "mesh") id = live.id;
   }
+  const selected = find(id);
+  const workspace = sessionWorkspaces?.active();
+  if (workspace && selected?.kind === "mesh" && !rowAuthoritative(selected)
+      && typeof selected.name === "string" && Number.isFinite(selected.created)
+      && sessionWorkspaces?.includes(selected)) {
+    // The local cache makes the row selectable before the live listing arrives.
+    // Persist the user's selection once the same incarnation is observed.
+    workspacePendingSelection = { id, name: selected.name, created: selected.created,
+      workspaceId: workspace.id, scope: sessionWorkspaces?.scopeKey() ?? null };
+  }
+  rememberWorkspaceSession(selected);
   if (projecting) setProjects(false);
   if (exploring) setExplorer(false);
   if (flowing) setFlow(false);
@@ -7075,6 +7491,7 @@ function menuEntries(id) {
   const pin = s?.kind === "mesh" ? pinIdentity(s) : null;
   const saved = pin && findPin(pin.agent, pin.id);
   const restart = restartSelection(s);
+  const projectSession = workspaceSupported && !workspaceReadOnly() ? workspaceIdentity(s) : null;
   // A session not yet observed by the server is offered nothing that changes or ends it.
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return [
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
@@ -7089,6 +7506,19 @@ function menuEntries(id) {
       ]) : []),
     { label: t("menu.rename"), run: () => renameFromMenu(id) },
     { label: t("menu.moveTo"), stay: true, run: () => showEntries(folderEntries(id)) },
+    ...(projectSession ? [{
+      label: t("workspaces.sessionProjects"),
+      run: async () => {
+        await Promise.all([startSessionWorkspaces(), refresh()]);
+        if (!localMeshEffectsAllowed()) return;
+        if (!sessionWorkspaces) return flash(t("workspaces.unavailable"));
+        const current = find(id);
+        const identity = workspaceIdentity(current);
+        if (identity && identity.created === projectSession.created && identity.name === projectSession.name) {
+          return sessionWorkspaces.editSession({ ...identity, label: label(current) });
+        }
+      },
+    }] : []),
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
     ...(hasFullscreenScrollRecovery(s) ? [{ label: t(fullscreenScrollText(s).menu),
       run: () => restorePiFullscreenScroll(id, s.created) }] : []),
@@ -7443,6 +7873,11 @@ const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], 
   },
 });
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
+  shouldPrompt: shouldPromptWorkspaceRequest,
+  onPendingChange: () => {
+    pendingSessionRequests?.sync();
+    updateTodoCount();
+  },
   // Only a page the owner can see claims a request; the others leave it pending for that page.
   canAsk: () => document.visibilityState === "visible" && document.hasFocus()
     && document.querySelector("dialog:modal") === null,
@@ -7521,6 +7956,20 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
     } catch { return "retry"; }
   },
 });
+const pendingSessionRequests = MeshPaneActions.createPendingSessionRequests?.({
+  trigger: $("#btn-pending-session-requests"),
+  count: $("#pending-session-requests-count"),
+  dialog: $("#dlg-pending-session-requests"),
+  list: $("#pending-session-requests-list"),
+  status: $("#pending-session-requests-status"),
+}, {
+  read: sessionRequestGate.pendingRequests,
+  refresh: async () => Boolean(await refresh()),
+  resume: sessionRequestGate.resume,
+  translate: t,
+  restoreFocus: focusPaneActionFallback,
+});
+whenTranslated(() => pendingSessionRequests?.sync());
 for (const [target, type] of [[document, "visibilitychange"], [window, "focus"]]) {
   target.addEventListener(type, () => {
     if (localMeshEffectsAllowed()) void sessionRequestGate.reconsider();
@@ -7814,6 +8263,7 @@ const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config")
     });
     return forgeConfiguration.section(configTranslate);
   },
+  workspaces: () => workspaceSupported ? { card: workspaceConfigRoot, open: showWorkspaceSettings } : null,
   load: async () => {
     try {
       const response = await requestLocal("/api/config", { cache: "no-store" });
@@ -7855,17 +8305,32 @@ const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config")
   // Per browser (client store): who takes the shared terminal size (static/size-takeover.ts).
   get: sizeTakeoverMode,
   set: (mode) => {
-    store.set(MeshPaneActions.SIZE_TAKEOVER_KEY, mode);
-    for (const p of panes) if (p.conn && !p.termEl.hidden) p.followPtySize(p.conn);   // the banner, at once
+    if (workspaceSelectionPending()) {
+      refreshWorkspaceTerminalSize();
+      flashLong(t("workspaces.unavailable"));
+      return;
+    }
+    if (sessionWorkspaces?.active()) {
+      void sessionWorkspaces.updatePreferences({ sizeTakeover: mode }).then(saved => {
+        if (!saved) flashLong(t("workspaces.saveError"));
+        refreshWorkspaceTerminalSize();
+      });
+      return;
+    } else store.set(MeshPaneActions.SIZE_TAKEOVER_KEY, mode);
+    refreshWorkspaceTerminalSize();
   },
 });
-function sizeTakeoverMode() { return MeshPaneActions.sizeTakeoverMode(store.get(MeshPaneActions.SIZE_TAKEOVER_KEY, "auto")); }
+function sizeTakeoverMode() {
+  return MeshPaneActions.sizeTakeoverMode(sessionWorkspaces?.active()?.sizeTakeover
+    ?? store.get(MeshPaneActions.SIZE_TAKEOVER_KEY, "auto"));
+}
 let configOpenAttempt = 0;
 $("#dlg-config").addEventListener("cancel", () => forgeConfiguration?.close());
 $("#dlg-config [data-close-dialog]").addEventListener("click", () => {
   forgeConfiguration?.close();
   if (!MeshI18n.loaded) $("#dlg-config").close();
 });
+$("#dlg-config").addEventListener("close", restoreWorkspaceSession);
 $("#btn-config").addEventListener("click", async () => {
   const attempt = ++configOpenAttempt;
   let timer;
@@ -8359,6 +8824,10 @@ function applyInventorySnapshot(issue, { next, identities }) {
   if (opensWaiting) consumeOpens();
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
   if (observedInventory) restorePhoneLine();
+  sessionWorkspaces?.inventoryChanged();
+  restoreWorkspaceSession();
+  settleWorkspaceSelection();
+  openWorkspaceLaunchWhenListed();
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
   sessionsStatus.render();
@@ -8663,6 +9132,60 @@ function restoreUnsent(out) {
   return out.error === null ? "" : t("restore.notSent", { n: out.unsent.length, error: out.error });
 }
 
+// These recovery actions carry the exact offer and account binding returned by
+// the server. An ordinary batch restore never requests empty recovery.
+/** @param {Array<[string, any]>} failures */
+function showRestoreHistory(failures) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "restore-rebind restore-history";
+  const heading = document.createElement("h2");
+  heading.id = "restore-history-title";
+  heading.textContent = t("restore.history.title");
+  dialog.setAttribute("aria-labelledby", heading.id);
+  dialog.append(heading);
+  for (const [name, initial] of failures) {
+    const section = document.createElement("section");
+    const title = document.createElement("h3"); title.textContent = name;
+    const detail = document.createElement("p");
+    const status = document.createElement("p"); status.setAttribute("role", "status");
+    const retry = document.createElement("button"); retry.className = "btn"; retry.textContent = t("restore.history.retry");
+    const empty = document.createElement("button"); empty.className = "btn primary"; empty.textContent = t("restore.history.emptyAction");
+    const actions = document.createElement("div"); actions.className = "restore-actions"; actions.append(retry, empty);
+    section.append(title, detail, actions, status); dialog.append(section);
+    let offer = initial;
+    const update = () => {
+      const finish = offer.code === "recovery-interrupted";
+      const knownEmpty = offer.first_interaction === "empty" && offer.recovery;
+      detail.textContent = t(finish ? "restore.history.interrupted" : knownEmpty ? "restore.history.knownEmpty" : "restore.history.unknown");
+      retry.textContent = t(finish ? "restore.history.finishAction" : "restore.history.retry");
+      empty.hidden = !knownEmpty;
+    };
+    /** @param {boolean} asEmpty */
+    const recover = async (asEmpty) => {
+      if (restoreBusy) return;
+      restoreBusy = true; retry.disabled = empty.disabled = true; status.textContent = "";
+      try {
+        const body = { names: [name], expected: offer.expected,
+          recovery: {...offer.recovery, mode: asEmpty ? "empty" : offer.recovery.mode} };
+        const r = await requestLocal("/api/restore", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+        if (!r.ok) { status.textContent = serverText(await r.text()); return; }
+        const result = (await r.json()).results?.[name];
+        if (result?.ok) { detail.textContent = t("restore.done", {n: 1}); actions.hidden = true; }
+        else if (result?.code === "history-unavailable") { offer = result; update(); status.textContent = serverText(result.error); }
+        else status.textContent = serverText(result?.error) || t("restore.history.failed");
+      } catch { status.textContent = t("restore.history.failed"); }
+      finally { restoreBusy = false; retry.disabled = empty.disabled = false; restoreKey = ""; await refresh(); }
+    };
+    retry.addEventListener("click", () => recover(false));
+    empty.addEventListener("click", () => recover(true));
+    update();
+  }
+  const close = document.createElement("button"); close.className = "btn ghost"; close.textContent = t("restore.history.keep");
+  close.addEventListener("click", () => dialog.close());
+  dialog.append(close); document.body.append(dialog);
+  dialog.addEventListener("close", () => dialog.remove(), {once:true}); dialog.showModal();
+}
+
 async function restoreGo() {
   if (localActionUnavailable()) return;
   const names = restoreChosen();
@@ -8673,8 +9196,10 @@ async function restoreGo() {
   try {
     const out = await restorePost("/api/restore", names);
     const unsent = restoreUnsent(out);
-    if (!out.sent.length) { flash(out.error); return; }   // nothing answered: the refusal alone, as before
+    if (!out.sent.length) { if (out.error) flash(out.error); return; }   // nothing answered: the refusal alone, as before
     const bad = Object.entries(out.results).filter(([, r]) => !r.ok);
+    const history = bad.filter(([, r]) => ["history-unavailable", "recovery-interrupted"].includes(r.code) && r.expected && r.recovery);
+    if (history.length) showRestoreHistory(history);
     const notes = Object.values(out.results).map((r) => r.note).filter(Boolean);
     const warnings = restoreWarnings(out.results);
     const done = bad.length ? restoreFailures(bad)
@@ -8963,7 +9488,7 @@ syncMobileChrome();
     pointers.add(event.pointerId);
     if (!narrow() || pointers.size !== 1 || !event.isPrimary || excluded(event.target) || selected()) { reset(); return; }
     const open = document.body.classList.contains('drawer');
-    const edge = event.clientX < 40 ? 'sessions' : event.clientX > innerWidth - 40 ? 'panes' : null;
+    const edge = navigationEdge(event.clientX);
     if (!edge && !(open && event.target.closest('#side'))) return;
     gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), edge, open };
   }, { capture: true });
@@ -9309,13 +9834,15 @@ function renderLists(force) {
   if (exploring) renderExplorer(force);
 }
 
-function setTab(name) {
+/** @param {string} name @param {boolean} [persist] */
+function setTab(name, persist = true) {
+  if (workspaceRenderedId !== null && name === "hist") return;
   if (!localMeshEffectsAllowed() && name !== "live") {
     localActionUnavailable();
     return;
   }
   tab = name;
-  store.set("tab", name);
+  if (persist && workspaceRenderedId === null) store.set("tab", name);
   for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("cur", b.dataset.tab === name);
   $("#list").hidden = name !== "live";
   $("#hlist").hidden = $("#hchips").hidden = name !== "hist";
@@ -9511,7 +10038,7 @@ async function loadProjectsModule() {
   let timer;
   try {
     const module = await Promise.race([
-      import(`${window.MESH_STATIC_ROOT}projects.js?v=${encodeURIComponent($("meta[name=client-version]").content)}&attempt=${issue}`),
+      importProjectsModule(issue),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 5000); }),
     ]);
     if (!projecting || issue !== projectsGeneration || !localMeshEffectsAllowed()) return;
@@ -9767,6 +10294,7 @@ function setProjects(on) {
     if (leavingProjects) {   // an answer given in Projects may have closed questions; the Sessions button alone reads nothing
       sessionMarker?.refresh();
       tickSessionMarker();
+      if (sessionWorkspaces?.active()?.work) void sessionWorkspaces.refresh();
     }
     for (const pane of panes) {
       pane.refit();
@@ -12163,8 +12691,12 @@ const dlg = $("#dlg-new"), form = $("#form-new");
 let newDialogGeneration = 0;
 const currentNewDialog = (generation) => generation === newDialogGeneration && dlg.open && localMeshEffectsAllowed();
 let newAccountsReady = false, newAccountsFailed = false;
+/** @type {string | undefined} */
 let newManagedAccountSelection;
+/** @type {import('./client-presentation.ts').Catalogue | null} */
 let newAccountCatalogue = null;
+/** @type {SessionWorkspace | null} */
+let workspaceForNewSession = null;
 
 const accountRetry = document.createElement("button");
 accountRetry.type = "button"; accountRetry.className = "btn ghost sm"; accountRetry.hidden = true;
@@ -12175,6 +12707,19 @@ accountRetry.addEventListener("click", () => retryAccounts());
 async function openNew() {
   if (localActionUnavailable() || dlg.open) return;
   const generation = ++newDialogGeneration;
+  if (!sessionWorkspaces?.active() && savedWorkspaceId()) {
+    await startSessionWorkspaces();
+    if (generation !== newDialogGeneration || localActionUnavailable() || dlg.open
+        || document.querySelector("dialog:modal")) return;
+    if (!sessionWorkspaces?.active() && savedWorkspaceId()) {
+      flash(t("workspaces.unavailable"), 15000, {
+        label: t("workspaces.retry"),
+        run: () => { if (generation === newDialogGeneration && !dlg.open) void openNew(); },
+      });
+      return;
+    }
+  }
+  workspaceForNewSession = sessionWorkspaces?.active() ?? null;
   newAccountsFailed = false;
   accountRetry.textContent = t("new.accountRetry");
   accountRetry.hidden = true;
@@ -12197,7 +12742,8 @@ async function openNew() {
   // Ordinary aliases are unknown until discovery, not missing. Only a
   // managed choice needs a provisional selection that cannot become default.
   const storedAccount = store.get("account", "");
-  const rememberedAccount = newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
+  const rememberedAccount = workspaceForNewSession ? workspaceForNewSession.account
+    : newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
   const pendingManaged = rememberedAccount.startsWith("managed:");
   newAccounts = [];
   // Only immutable declaration policy seeds this dialog; aliases and offers come from its config request.
@@ -12500,7 +13046,9 @@ folderList.addEventListener("click", (e) => {
 dlg.addEventListener("close", () => { if (!dlg.open) { newAccountsReady = false; folderSuggester.reset(); } });
 $("#btn-new").addEventListener("click", () => { if (projecting) projectsController?.create(); else openNew(); });
 form.account.addEventListener("change", () => {
-  newManagedAccountSelection = form.account.value.startsWith("managed:") ? form.account.value : undefined;
+  if (!workspaceForNewSession) {
+    newManagedAccountSelection = form.account.value.startsWith("managed:") ? form.account.value : undefined;
+  }
 });
 form.addEventListener("change", () => { form.command.hidden = form.preset.value !== "custom"; syncOptionsRow(); syncAccountChoice(); });
 let newSubmitGeneration = null;   // one submission per opening; an old completion cannot unlock a newer one
@@ -12525,7 +13073,7 @@ async function submitNew(generation) {
     if (pending.close) {
       delete dlg.dataset.pendingDefault; dlg.close();
       await refresh();
-      if (generation === newDialogGeneration) showCreatedSession(pending.id);
+      if (generation === newDialogGeneration) showCreatedSession(pending.id, pending.identity);
       return;
     }
     const token = form.masterToken.value;
@@ -12544,14 +13092,15 @@ async function submitNew(generation) {
     delete dlg.dataset.pendingDefault;
     dlg.close();
     await refresh();
-    if (generation === newDialogGeneration) showCreatedSession(pending.id);
+    if (generation === newDialogGeneration) showCreatedSession(pending.id, pending.identity);
     return;
   }
   if (knownAgentPreset(form.preset.value) && !newAccountsReady
-      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, store.get("account", ""))) {
+      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, workspaceForNewSession ? workspaceForNewSession.account : store.get("account", ""))) {
     $("#new-err").textContent = t(newAccountsFailed ? "new.accountLoadFailed" : "common.loading");
     return;
   }
+  /** @type {Record<string, unknown>} */
   const body = Object.fromEntries(new FormData(form));
   const saveDefault = form.optionsDefault.checked && knownAgentPreset(body.preset);
   const optionsRevision = launchOptionsRevision;
@@ -12568,23 +13117,27 @@ async function submitNew(generation) {
     delete body.options;
     body.managed_profile = account.managed;
   }
+  const workspace = workspaceForNewSession;
+  if (workspace) body.include_created = true;
   const r = await requestLocal("/api/new", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) {
     const error = serverText(await r.text());
     if (currentNewDialog(generation)) $("#new-err").textContent = error;
     return;
   }
-  const { id } = await r.json();
+  const { id, created } = await r.json();
+  const identity = workspace && typeof id === "string" && Number.isFinite(created) ? {name: id, created} : null;
+  if (workspace) void linkWorkspaceLaunch(workspace, identity);
   if (!currentNewDialog(generation)) { await refresh(); return; }
   store.set("preset", body.preset);
-  if (accountSelected) {
+  if (accountSelected && !workspace) {
     store.set("account", account.selection || body.account || "");
     newManagedAccountSelection = undefined;
   }
   if (body.preset === "custom") store.set("command", body.command || "");   // the folder: recorded by the server
   // The session is started whatever happens next: a default that cannot be stored never blocks it.
   const wanted = saveDefault && !account.managed
-    ? { preset: body.preset, options: body.options || "", id } : null;
+    ? { preset: body.preset, options: body.options || "", id, identity } : null;
   if (wanted) {
     const saved = await saveAgentOptions(wanted.preset, wanted.options, undefined, generation, optionsRevision)
       .catch(() => ({ ok: false, error: t("config.launch.err.network") }));
@@ -12601,17 +13154,54 @@ async function submitNew(generation) {
       }
       if (saved.error === "stale-revision") launchOptionsRevision = saved.revision ?? launchOptionsRevision;
       $("#new-err").textContent = t("new.optionsNotSaved", { message: saved.message || saved.error });
-      dlg.dataset.pendingDefault = JSON.stringify({ close: true, id });   // the next click opens the existing session
+      dlg.dataset.pendingDefault = JSON.stringify({ close: true, id, identity });   // the next click opens the existing session
       return;
     }
     rememberLaunchOptions(saved.launch);
   }
   dlg.close();
   await refresh();
-  if (generation === newDialogGeneration) showCreatedSession(id);
+  if (generation === newDialogGeneration) showCreatedSession(id, identity);
 }
 
-function showCreatedSession(id) {
+/** @param {SessionWorkspace} workspace @param {WorkspaceIdentity | null} identity */
+async function linkWorkspaceLaunch(workspace, identity) {
+  if (identity && await sessionWorkspaces?.linkCreated(workspace, identity)) {
+    const row = active?.id && find(active.id);
+    if (sessionWorkspaces?.active()?.id === workspace.id && row?.name === identity.name && row.created === identity.created) {
+      rememberWorkspaceSession(row);
+    }
+    return;
+  }
+  if (!localMeshEffectsAllowed()) return;
+  flash(t(workspace.work ? "workspaces.linkFailed" : "workspaces.nativeLinkFailed"), 15000, identity ? {
+    label: t("workspaces.retryLink"),
+    run: () => void linkWorkspaceLaunch(workspace, identity),
+  } : null);
+}
+
+function openWorkspaceLaunchWhenListed() {
+  const pending = workspaceLaunchToOpen;
+  if (!pending) return;
+  if (performance.now() > pending.deadline || pending.generation !== newDialogGeneration || inlinePhoneBusy() || lineDirect) {
+    workspaceLaunchToOpen = null;
+    return;
+  }
+  const row = find(pending.id);
+  if (row?.kind !== "mesh" || row.name !== pending.identity.name || row.created !== pending.identity.created ||
+      !rowAuthoritative(row) || document.querySelector("dialog:modal")) return;
+  workspaceLaunchToOpen = null;
+  showCreatedSession(pending.id);
+}
+
+/** @param {string} id @param {WorkspaceIdentity | null} [identity] */
+function showCreatedSession(id, identity = null) {
+  if (identity) {
+    workspaceRestore = false;
+    workspaceLaunchToOpen = { id, identity, generation: newDialogGeneration, deadline: performance.now() + 15000 };
+    openWorkspaceLaunchWhenListed();
+    return;
+  }
   if (flowing) setFlow(false);
   document.body.classList.remove("drawer");
   active.show(id, false, { focusTerminal: true });
@@ -13029,7 +13619,8 @@ function renderThemeSelect(select) {
     const name = t(meshThemes().themeLabelKey(id));
     return new Option(custom && id === themes.current() ? t("theme.withPalette", { name }) : name, id);
   });
-  select.replaceChildren(...options, new Option(t("theme.customize"), PALETTE_OPTION));
+  if (!sessionWorkspaces?.active() && !workspaceSelectionPending()) options.push(new Option(t("theme.customize"), PALETTE_OPTION));
+  select.replaceChildren(...options);
   select.value = themes.current();
 }
 
@@ -13088,6 +13679,8 @@ function setupPaletteEditor() {
   }));
   show();
   $("#palette-apply").addEventListener("click", () => {
+    if (workspaceSelectionPending()) return report(t("workspaces.unavailable"), true);
+    if (sessionWorkspaces?.active()) return;
     const result = meshThemes().parsePalette(text.value);
     markInvalid(!result.ok);
     if (!result.ok) return report(paletteErrorText(result), true);
@@ -13096,6 +13689,8 @@ function setupPaletteEditor() {
     report(paletteStatusText(saved), !saved);
   });
   $("#palette-reset").addEventListener("click", () => {
+    if (workspaceSelectionPending()) return report(t("workspaces.unavailable"), true);
+    if (sessionWorkspaces?.active()) return;
     const saved = themes.setPalette({});
     markInvalid(false);
     show();
@@ -13126,9 +13721,21 @@ whenTranslated(() => {
     setTimeout(() => { browsing = false; }, 0);
   });
   select.addEventListener("change", () => {
+    if (workspaceSelectionPending()) {
+      renderThemeSelect(select);
+      flashLong(t("workspaces.unavailable"));
+      return;
+    }
     if (select.value !== PALETTE_OPTION) {
-      // Applied either way; a refused write only means the next load forgets it.
-      if (!meshThemes().runtime.use(select.value)) flashLong(t("theme.notSaved"));
+      // A shared theme only becomes effective after the instance confirms it.
+      if (sessionWorkspaces?.active()) {
+        void sessionWorkspaces.updatePreferences({ theme: select.value }).then(saved => {
+          if (!saved) {
+            renderThemeSelect(select);
+            flashLong(t("workspaces.saveError"));
+          }
+        });
+      } else if (!meshThemes()?.runtime?.use(select.value)) flashLong(t("theme.notSaved"));
       return;
     }
     select.value = meshThemes().runtime.current();
@@ -13142,6 +13749,8 @@ whenTranslated(() => {
 async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
   meshContext = Object.freeze({ ...context, capabilities: snapshotCapabilities(context.transport.capabilities) });
+  workspaceSupported = persistsInBrowser();
+  if (new URLSearchParams(location.search).has("open")) workspaceInitialOpen = savedWorkspaceId();
   const { transport, capabilities } = meshContext;
   // The page's Markdown helpers and link builders (static/project-markdown.ts, static/page-persistence.ts,
   // bundled apart) read this: no /viewlib script is loaded from this page's origin when the adapter declares
@@ -13176,6 +13785,7 @@ async function startMesh(context) {
   }
   for (const init of translatedInits.splice(0)) init();
   if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError(undefined, failure ?? undefined);
+  workspaceMenuButton.disabled = !workspaceSupported;
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
   fontSize = store.get("font", touch ? 12 : 13.5);
@@ -13207,6 +13817,9 @@ async function startMesh(context) {
   const openFromNotification = new URLSearchParams(location.search).has("open");
   const restoreProjects = store.get("primaryView", "sessions") === "projects";
   const { firstListing } = await bootMesh();
+  void bootstrapWorkspaces();
+  window.addEventListener("focus", refreshWorkspaceProfiles);
+  window.addEventListener("online", refreshWorkspaceProfiles);
   if (!meshStopped && localMeshEffectsAllowed() && restoreProjects && !openFromNotification) setProjects(true);
   await firstListing;
   // Unavailable while the first listing was on its way: the poller stopped, and start() fails.
@@ -13322,6 +13935,8 @@ function disposeLocalPage() {
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);
   window.removeEventListener("focus", syncPins);
+  window.removeEventListener("focus", refreshWorkspaceProfiles);
+  window.removeEventListener("online", refreshWorkspaceProfiles);
   meshPageCache = null;
   // The transport is disposed last, even when an earlier step throws.
   try {
@@ -13329,6 +13944,9 @@ function disposeLocalPage() {
     flowGeneration++; flowing = false; flowController?.close();
     projectsGeneration++; workGeneration++;
     projectsController?.close(); workController?.close();
+    workspaceMenuButton.disabled = true;
+    sessionWorkspaces?.dispose();
+    renderWorkspaceBrand(null);
     retirePageInput();
     dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.dispose();
@@ -13387,6 +14005,8 @@ async function resumeLocalPage() {
   const epoch = meshPageEpoch, context = meshContext, flowTurn = flowGeneration;
   meshPageCache.focusRevision = meshCacheFocusRevision;
   meshPageSuspended = false;
+  // Refresh the instance collection without following another window's selection.
+  refreshWorkspaceProfiles();
   controlRetryDelay = 500; startControlEvents();
   void syncPins();
   void startBackendAccountSettings();
