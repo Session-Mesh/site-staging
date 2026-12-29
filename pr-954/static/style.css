@@ -43,8 +43,22 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.45 var(--mono); ove
 
 /* ---------------- sidebar */
 #side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
+#btn-pending-session-requests { align-self: flex-start; margin: 0 14px 8px; }
+#pending-session-requests-list { display: grid; gap: .5rem; padding: 0; list-style: none; }
+#pending-session-requests-list .btn { width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+#pending-session-requests-status:empty { display: none; }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 14px 10px; }
 .brand { display: inline-flex; align-items: center; gap: .4em; font-weight: 600; letter-spacing: .02em; color: var(--fg); }
+#workspace-menu-button { background: none; border: 0; padding: 2px 4px; font-family: inherit; font-size: inherit; text-align: left; border-radius: 5px; }
+#workspace-menu-button:not(:disabled) { cursor: pointer; }
+#workspace-menu-button:not(:disabled)::after { content: "▾"; color: var(--mute); font-size: .85em; }
+#workspace-menu-button:not(:disabled):hover, #workspace-menu-button[aria-expanded="true"] { background: var(--panel-2); }
+#workspace-menu-button:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
+.workspace-switch-menu button { white-space: normal; overflow-wrap: anywhere; }
+.workspace-switch-menu [role="menuitemradio"]::before { content: ""; display: inline-block; width: 1.5em; }
+.workspace-switch-menu [role="menuitemradio"][aria-checked="true"] { color: var(--accent); }
+.workspace-switch-menu [role="menuitemradio"][aria-checked="true"]::before { content: "✓"; }
+.workspace-switch-menu .workspace-switch-create { border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; margin-top: 4px; }
 .brand-logo { height: 1.4em; width: auto; aspect-ratio: 240 / 130; flex: none; }
 .filter { margin: 0 14px 8px; padding: 7px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; color: var(--fg); font: inherit; }
 .filter:focus { outline: none; border-color: var(--accent); }
@@ -467,6 +481,14 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   .workspace-tab-add, .workspace-move { display: none; }
   /* one column on a phone: the other panes stay open, the sidebar switches */
   .pane:not(.active) { display: none; }
+  /* Chromium can reset a background document's scroll when its frame loses
+     layout. Keep the frame sized, outside the active pane's flow and focus order. */
+  #panes { position: relative; }
+  .workspace-group:not(.group-active):has(iframe.web:not([hidden])),
+  .pane:not(.active):has(iframe.web:not([hidden])) {
+    display: flex; position: absolute; inset: 0; overflow: clip;
+    visibility: hidden; pointer-events: none;
+  }
   /* A compact screen or 200% text can put the pane header below mid-screen.
      Keep its action menu as a scrollable viewport sheet, never PTY layout. */
   .p-menu { position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: min(60dvh, 420px); }
@@ -919,6 +941,7 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
 .account-invitation-guide { display: none; margin: 16px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
 body.public-account-auth-enabled .account-invitation-guide { display: block; }
+body.public-account-auth-enabled #account-public-auth-status[data-i18n="account.authExpired"] ~ .account-invitation-guide,
 body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .account-invitation-guide { display: none; }
 .account-invitation-guide h3 { margin: 0 0 14px; font-size: 14px; }
 .account-invitation-guide ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: account-step; }
@@ -1702,6 +1725,9 @@ body.accounting #btn-new { display: none !important; }
 .restore-rebind label { display: grid; gap: .4rem; margin: 1rem 0; }
 .restore-rebind select { max-width: 100%; }
 .restore-rebind-details { white-space: pre-wrap; overflow-wrap: anywhere; }
+.restore-history { overflow-wrap: anywhere; }
+.restore-history .restore-actions { flex-wrap: wrap; }
+.restore-history .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 #dlg-compose .row { flex-wrap: wrap; }
 /* Blur cancellation must not move a close button between pointer down and up. */
@@ -1812,3 +1838,20 @@ body.accounting #btn-new { display: none !important; }
 .session-project-tools button, .project-session-tools button { min-height: 44px; margin: .25rem; }
 .project-session-tools { padding: 1rem; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .project-session-tools summary { min-height: 44px; cursor: pointer; }
+
+.workspace-config { grid-column: 1 / -1; padding-top: 12px; }
+.workspace-config > .row { flex-wrap: wrap; }
+.workspace-config > .row .btn { max-width: 100%; white-space: normal; }
+.workspace-dialog { width: min(94vw, 36rem); max-height: 85dvh; overflow: auto; }
+.workspace-dialog form { display: grid; gap: 0.5rem; }
+.workspace-dialog form > .btn { justify-self: start; }
+.workspace-field { display: grid; gap: 0.25rem; margin-block-end: 0.5rem; }
+.workspace-field input, .workspace-field select { min-width: 0; max-width: 100%; }
+.workspace-status:empty { display: none; }
+.workspace-logo-preview { max-width: 7rem; max-height: 4rem; object-fit: contain; }
+.workspace-memberships { max-height: min(45dvh, 23rem); overflow: auto; }
+.workspace-memberships label { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; }
+.workspace-memberships label > span { overflow-wrap: anywhere; }
+.brand-logo.workspace-brand-logo { max-width: 3em; aspect-ratio: auto; object-fit: contain; }
+.side-head .brand { min-width: 0; }
+.workspace-brand-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
